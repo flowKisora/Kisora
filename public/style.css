@@ -70,6 +70,8 @@ h2.center{padding:0;font-size:1.35rem;margin:10px 0}
 .ribbon div{display:inline-block;animation:scroll 30s linear infinite}
 @keyframes scroll{to{translate:-25% 0}}
 .step span{font-size:2rem}
-.banner{margin:26px 0;border-radius:28px;min-height:320px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:6px;padding:26px;background:linear-gradient(transparent 20%,#14091fee),url(img/banniere.jpg) center/cover,linear-gradient(130deg,#7b2ff7,#ff3d77 60%,#ff9f43)}
+.banner{margin:26px 0;border-radius:28px;min-height:320px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:6px;padding:26px;background:linear-gradient(transparent 20%,#14091fee),var(--ban,url(img/banniere.jpg)) center/cover,linear-gradient(130deg,#7b2ff7,#ff3d77 60%,#ff9f43)}
 @media(prefers-reduced-motion:reduce){.ribbon div{animation:none}}
 body{overflow-x:hidden}
+
+.edit{margin-bottom:10px;display:grid;gap:8px;justify-items:start}.edit img{width:110px;height:110px;object-fit:cover;border-radius:12px}
