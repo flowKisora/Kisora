@@ -36,17 +36,23 @@ const planCards = (cta) => `<div class="row"><button class="btn sm ${yearly ? ''
 <div class="grid">${PLANS.map(([id, n, p, f]) => `<div class="card ${id === 'premium' ? 'hot' : ''}"><h3>${n}</h3><div class="price">${fcfa(yearly ? p * 10 : p)}</div><p class="mut">${yearly ? 'par an' : 'par mois'}</p><ul>${f.map((x) => `<li>${x}</li>`).join('')}</ul><button class="btn main" data-${cta}="${id}_${yearly ? 'y' : 'm'}">Choisir ${n}</button></div>`).join('')}</div>`;
 
 function landing() {
+  const shot = (n, t) => `<figure class="shot s${n}"><div></div><figcaption>${t}</figcaption></figure>`;
   app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="in">Se connecter</button></div>
-  <section><h1>Si tu me donnes <em>un coup...</em></h1>
-  <p class="mut">Le cercle de rencontres sur invitation, réservé aux adultes. Des membres parrainés, des échanges respectueux.</p>
-  <div class="row"><button class="btn main" id="join">J'ai une invitation</button></div></section>
-  <div class="grid"><div class="card"><h3>Sur invitation</h3><p class="mut">Chaque membre est parrainé par un autre.</p></div>
-  <div class="card"><h3>${free ? "Messages d'urgence" : "Jetons d'urgence"}</h3><p class="mut">Écrivez à quelqu'un sans attendre le match.</p></div>
-  <div class="card"><h3>Discrétion</h3><p class="mut">Photos réservées aux membres, blocage en un geste.</p></div></div>
-  ${free ? '<h2 class="center">Lancement : accès 100 % gratuit</h2>' : `<h2>Abonnements</h2>${planCards('join')}`}
-  <p class="mut center">18 ans et plus · Toute demande d'argent entre membres est interdite · <a href="cgu.html" style="color:inherit">Conditions</a></p>`;
+  <section class="hero">
+    <div><span class="pill">${free ? '✨ Lancement : 100 % gratuit' : '✨ Sur invitation uniquement'}</span>
+    <h1>Si tu me donnes <em>un coup...</em></h1>
+    <p class="mut">Le cercle de rencontres réservé aux adultes. Parrainé, discret et respectueux.</p>
+    <div class="row"><button class="btn main big" data-go>J'ai une invitation →</button></div></div>
+    <div class="deck">${shot(1, 'Un regard')}${shot(2, 'Un sourire')}${shot(3, 'Une soirée')}<span class="heart h1">♥</span><span class="heart h2">♥</span></div>
+  </section>
+  <div class="ribbon" aria-hidden="true"><div>${'Rencontrer ♥ Discuter ♥ Oser ♥ Se respecter ♥ '.repeat(4)}</div></div>
+  <h2 class="center">Comment ça marche</h2>
+  <div class="grid">${[['💌', 'Recevez une invitation', 'Un membre vous parraine avec son code.'], ['📸', 'Créez votre profil', 'Une belle photo, quelques mots, et c\'est parti.'], ['💬', 'Faites la rencontre', 'Coup de cœur, match, puis discussion.']].map(([i, t, d]) => `<div class="card step"><span>${i}</span><h3>${t}</h3><p class="mut">${d}</p></div>`).join('')}</div>
+  <section class="banner"><h2>Discrétion d'abord</h2><p>Photos réservées aux membres, blocage et signalement en un geste.</p><button class="btn main big" data-go>Rejoindre KISORA</button></section>
+  ${free ? '' : `<h2>Abonnements</h2>${planCards('join')}`}
+  <p class="mut center">Photos d'illustration · 18 ans et plus · Toute demande d'argent entre membres est interdite · <a href="cgu.html" style="color:inherit">Conditions</a></p>`;
   on('#in', 'click', () => login());
-  on('#join,[data-join]', 'click', () => signup());
+  on('[data-go],[data-join]', 'click', () => signup());
   on('[data-y]', 'click', (_, el) => { yearly = el.dataset.y === '1'; landing(); });
 }
 
