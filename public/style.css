@@ -50,3 +50,26 @@ nav button.on{background:var(--g);color:#1b0712}
 .profile .act{flex-wrap:nowrap;gap:6px;margin-top:0;padding:0 10px 14px}
 .profile .act .btn{padding:10px 12px;font-size:.82rem;white-space:nowrap}
 h2.center{padding:0;font-size:1.35rem;margin:10px 0}
+
+/* Accueil */
+.hero{display:grid;gap:28px;align-items:center;padding:22px 0}
+@media(min-width:760px){.hero{grid-template-columns:1.1fr 1fr;padding:50px 0}}
+.pill{display:inline-block;border:1px solid var(--line);background:#ffffff12;border-radius:99px;padding:6px 14px;font-size:.8rem;font-weight:600}
+.btn.big{font-size:1.05rem;padding:15px 30px;box-shadow:0 12px 36px #ff3d7766}
+.deck{position:relative;height:330px;max-width:380px;width:100%;margin:auto}
+.shot{position:absolute;width:48%;background:#fff;color:#1b0712;border-radius:18px;padding:7px;box-shadow:0 20px 45px #0008;animation:float 6s ease-in-out infinite;rotate:var(--r)}
+.shot div{height:200px;border-radius:12px;background:var(--img) center 25%/cover,var(--bk)}
+.shot figcaption{font:italic 400 1rem Fraunces,serif;text-align:center;padding:5px 0 1px}
+.s1{--r:-9deg;left:0;top:45px;--img:url(img/photo1.jpg);--bk:linear-gradient(160deg,#ff9f43,#ff3d77)}
+.s2{--r:3deg;left:26%;top:5px;z-index:2;animation-delay:-2s;--img:url(img/photo2.jpg);--bk:linear-gradient(160deg,#ff3d77,#7b2ff7)}
+.s3{--r:10deg;right:0;top:75px;animation-delay:-4s;--img:url(img/photo3.jpg);--bk:linear-gradient(160deg,#7b2ff7,#1fb6c9)}
+@keyframes float{50%{translate:0 -12px}}
+.heart{position:absolute;z-index:3;color:var(--a);font-size:2.6rem;text-shadow:0 6px 20px #ff3d77;animation:float 3.5s ease-in-out infinite}
+.h1{right:8%;top:0}.h2{left:8%;bottom:0;font-size:1.8rem;animation-delay:-1.5s}
+.ribbon{overflow:hidden;background:var(--g);color:#1b0712;font:600 1.1rem Fraunces,serif;white-space:nowrap;margin:8px -16px 20px;padding:10px 0;rotate:-1.5deg}
+.ribbon div{display:inline-block;animation:scroll 30s linear infinite}
+@keyframes scroll{to{translate:-25% 0}}
+.step span{font-size:2rem}
+.banner{margin:26px 0;border-radius:28px;min-height:320px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:6px;padding:26px;background:linear-gradient(transparent 20%,#14091fee),url(img/banniere.jpg) center/cover,linear-gradient(130deg,#7b2ff7,#ff3d77 60%,#ff9f43)}
+@media(prefers-reduced-motion:reduce){.ribbon div{animation:none}}
+body{overflow-x:hidden}
