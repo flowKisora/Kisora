@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
-let me = null, timer = null, free = false;
+let me = null, timer = null, free = false, accTab = 'me';
 
 function toast(t) {
   const el = document.getElementById('toast');
@@ -166,7 +166,7 @@ const views = {
         if (el.dataset.f === '1' && !city(me.city)) return toast('Ajoutez votre ville dans Profil');
         cityOnly = el.dataset.f === '1'; next();
       });
-      on('#more', 'click', () => views.account());
+      on('#more', 'click', () => { accTab = 'inv'; views.account(); });
       on('[data-s]', 'click', (_, el) => { const x = list.find((y) => y.id === el.dataset.s); list = [x, ...list.filter((y) => y !== x)]; next(); });
       const act = async (like) => {
         app.querySelectorAll('.rounds button').forEach((x) => (x.disabled = true));
@@ -213,24 +213,58 @@ const views = {
     const url = await photoUrl(me.photo);
     const { data: inv } = await sb.from('invites').select('code,used_at').order('created_at', { ascending: false });
     const reports = me.is_admin ? await rpc('admin_reports') : [];
-    shell('account', `<h2>Mon profil</h2><div class="row"><span class="av" ${bg(url)}></span><label>Changer la photo (3 Mo max)<input type="file" id="file" accept="image/jpeg,image/png,image/webp"></label></div>
-    <form><label>Pseudo<input name="name" value="${esc(me.name)}" required minlength="2" maxlength="40"></label>
-    <label>Ville<input name="city" value="${esc(me.city)}" maxlength="60"></label>
-    <label>À propos<textarea name="bio" rows="3" maxlength="500">${esc(me.bio)}</textarea></label>
-    <label>Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label class="check"><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}> Ouvert(e) à une rencontre sans prise de tête (visible seulement des Premium/Ultra qui l'ont aussi activé)</label>
-    <button class="btn main">Enregistrer</button></form>
-    <h2>Mes invitations</h2>${(inv || []).map((c) => `<p>${esc(c.code)} <span class="mut">${c.used_at ? 'utilisée' : 'disponible'}</span> ${c.used_at ? '' : `<button class="btn sm" data-copy="${esc(c.code)}">Copier le lien</button>`}</p>`).join('')}
-    <div class="row"><button class="btn" id="inv">Créer une invitation</button></div>
-    ${me.is_admin ? `<h2>Page d'accueil (admin)</h2>
-    ${IMAGES.map(([k, l]) => `<div class="card edit"><b>${l}</b>${content[k] ? `<img src="${esc(content[k])}" alt="">` : '<p class="mut">Image par défaut</p>'}<label>Choisir une nouvelle image<input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp"></label>${content[k] ? `<button class="btn sm" data-reset="${k}">Retirer</button>` : ''}</div>`).join('')}
-    <form id="texts">${TEXTS.map(([k, l, d]) => `<label>${l}<input name="${k}" maxlength="200" value="${esc(content[k] || d)}"></label>`).join('')}<button class="btn main">Publier les textes</button></form>` : ''}
-    ${me.is_admin ? `<h2>Signalements (admin)</h2>${reports.map((r) => `<div class="card"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Rien à traiter.</p>'}` : ''}
-    <div class="row"><button class="btn" id="out">Se déconnecter</button></div>`);
+    if (accTab === 'admin' && !me.is_admin) accTab = 'me';
+    const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Admin']] : [])];
+    const tile = (k, l) => `<div class="tile ${k === 'imgban' ? 'wide' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
+    const value = (k) => content[k] || TEXTS.find((t) => t[0] === k)[2];
+    const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
+
+    const panels = {
+      me: () => `<h3>Mes informations</h3><form id="info"><div class="box">
+        <label class="field">Pseudo<input name="name" value="${esc(me.name)}" required minlength="2" maxlength="40"></label>
+        <label class="field">Ville<input name="city" value="${esc(me.city)}" maxlength="60" placeholder="Votre ville"></label>
+        <label class="field">À propos<textarea name="bio" rows="3" maxlength="500" placeholder="Quelques mots sur vous">${esc(me.bio)}</textarea></label>
+        <label class="field">Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <label class="box switch"><span>Sans prise de tête<small>Visible de ceux qui l'ont aussi activé</small></span><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}></label>
+        <button class="btn main">Enregistrer</button></form>`,
+      inv: () => `<h3>Mes invitations</h3><div class="box">${(inv || []).map((c) => `<div class="code"><span><b>${esc(c.code)}</b><small class="${c.used_at ? '' : 'ok'}">${c.used_at ? 'Utilisée' : 'Disponible'}</small></span>${c.used_at ? '' : `<button class="btn sm" data-copy="${esc(c.code)}">Copier</button>`}</div>`).join('') || '<p class="mut">Aucune invitation pour le moment.</p>'}</div>
+        <button class="btn main full" id="inv">Créer une invitation</button>`,
+      admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}</div>
+        <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>
+        <div class="box"><details class="ln"><summary><small>🚩 Signalements</small><span>${reports.length ? `${reports.length} à traiter` : 'Aucun à traiter'}</span></summary>${reports.map((r) => `<div class="report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('')}</details></div>`,
+    };
+
+    shell('account', `<div class="acc"><div class="who"><label class="ava" ${bg(url)}>${url ? '' : esc(me.name[0])}<i>📷</i><input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Changer ma photo"></label>
+      <div><b>${esc(me.name)}</b><small>${me.city ? `📍 ${esc(me.city)}` : 'Ville non renseignée'}${me.is_admin ? ' · Administrateur' : ''}</small></div><button id="out" aria-label="Se déconnecter" title="Se déconnecter">⎋</button></div>
+      <div class="seg">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
+
+    on('[data-t]', 'click', (_, el) => { accTab = el.dataset.t; views.account(); });
+    on('#out', 'click', async () => { await sb.auth.signOut(); me = null; accTab = 'me'; landing(); });
+    on('#file', 'change', async (_, el) => {
+      if (!el.files[0]) return;
+      toast('Envoi en cours…');
+      let blob;
+      try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible'); }
+      const path = `${me.id}/${crypto.randomUUID()}`;
+      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+      if (up.error) return toast(up.error.message);
+      const { error } = await sb.from('profiles').update({ photo: path }).eq('id', me.id);
+      if (error) return toast(error.message);
+      views.account();
+    });
+    on('#info', 'submit', async (e, f) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(f)); d.casual = 'casual' in d;
+      const { error } = await sb.from('profiles').update(d).eq('id', me.id);
+      if (error) return toast(error.message);
+      toast('Profil enregistré'); views.account();
+    });
+    on('#inv', 'click', async () => { await rpc('create_invite'); views.account(); });
+    on('[data-copy]', 'click', (_, el) => { navigator.clipboard.writeText(`${location.origin}/?invite=${el.dataset.copy}`); toast('Lien copié'); });
     on('#texts', 'submit', async (e, f) => {
       e.preventDefault();
-      await saveContent([...new FormData(f)].map(([key, value]) => ({ key, value: value.trim() })));
-      toast('Accueil mis à jour');
+      await saveContent([...new FormData(f)].map(([key, val]) => ({ key, value: val.trim() })));
+      toast('Accueil mis à jour'); views.account();
     });
     on('[data-img]', 'change', async (_, el) => {
       if (!el.files[0]) return;
@@ -248,24 +282,7 @@ const views = {
       if (error) return toast(error.message);
       await loadContent(); views.account();
     });
-    on('form:not(#texts)', 'submit', async (e, f) => {
-      e.preventDefault();
-      const d = Object.fromEntries(new FormData(f)); d.casual = 'casual' in d;
-      const { error } = await sb.from('profiles').update(d).eq('id', me.id);
-      toast(error ? error.message : 'Profil enregistré');
-    });
-    on('#file', 'change', async (_, el) => {
-      const file = el.files[0]; if (!file) return;
-      const path = `${me.id}/${crypto.randomUUID()}`;
-      const up = await sb.storage.from('photos').upload(path, file, { contentType: file.type });
-      if (up.error) return toast(up.error.message);
-      await sb.from('profiles').update({ photo: path }).eq('id', me.id);
-      views.account();
-    });
-    on('#inv', 'click', async () => { await rpc('create_invite'); views.account(); });
-    on('[data-copy]', 'click', (_, el) => { navigator.clipboard.writeText(`${location.origin}/?invite=${el.dataset.copy}`); toast('Lien copié'); });
     on('[data-r]', 'click', async (_, el) => { await rpc('admin_resolve', { report: Number(el.dataset.r), ban: el.dataset.ban === '1' }); views.account(); });
-    on('#out', 'click', async () => { await sb.auth.signOut(); me = null; landing(); });
   },
 };
 
