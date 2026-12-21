@@ -2,6 +2,8 @@ import { json, db, feda, transaction } from '../_lib.js';
 
 export async function onRequestPost({ request, env }) {
   try {
+    if ((await db(env, 'rpc/free_mode', { method: 'POST', body: '{}' }).catch(() => false)) === true)
+      return json({ error: 'KISORA est gratuit pour le moment.' }, 403);
     const auth = request.headers.get('authorization') || '';
     const u = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers: { apikey: env.SUPABASE_SERVICE_KEY, authorization: auth } });
     if (!u.ok) return json({ error: 'Reconnectez-vous' }, 401);
