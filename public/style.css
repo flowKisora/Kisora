@@ -41,3 +41,12 @@ nav button.on{background:var(--g);color:#1b0712}
 #toast.show{opacity:1}
 @keyframes in{from{opacity:0;transform:translateY(14px) scale(.98)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Découverte : carte compacte, photo et boutons visibles sans défiler */
+.profile{max-width:330px}
+.profile .photo{aspect-ratio:auto;height:38vh;height:min(38svh,320px);background-position:center 25%;font-size:3.5rem}
+.profile .body{padding:12px 16px}
+.profile .body p{margin:2px 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.profile .act{flex-wrap:nowrap;gap:6px;margin-top:0;padding:0 10px 14px}
+.profile .act .btn{padding:10px 12px;font-size:.82rem;white-space:nowrap}
+h2.center{padding:0;font-size:1.35rem;margin:10px 0}
