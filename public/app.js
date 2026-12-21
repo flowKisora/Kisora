@@ -124,10 +124,11 @@ function signup() {
 
 /* ---------- Espace membre ---------- */
 const TABS = [['discover', 'Découvrir'], ['likes', 'Admirateurs'], ['chats', 'Messages'], ['offers', 'Offres'], ['account', 'Profil']];
-function shell(tab, html) {
+const ICONS = { discover: '🔥', likes: '💖', chats: '💬', offers: '💎', account: '👤' };
+function shell(tab, html, head) {
   clearInterval(timer);
-  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>${html}
-  <nav>${TABS.filter(([id]) => !free || id !== 'offers').map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+  app.innerHTML = `${head || `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
+  <nav>${TABS.filter(([id]) => !free || id !== 'offers').map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ICONS[id]}</i>${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
 }
 async function reload() {
@@ -139,22 +140,46 @@ async function reload() {
 const views = {
   async discover() {
     if (!tier()) return views.offers();
-    const list = await rpc('discover');
-    let i = 0;
+    let list = await rpc('discover');
+    const mine = await photoUrl(me.photo);
+    let cityOnly = false;
+    const city = (c) => String(c || '').trim().toLowerCase();
+    const hour = new Date().getHours();
+    const hello = hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour';
     const next = async () => {
-      const p = list[i];
-      if (!p) return shell('discover', '<p class="center mut">Plus de nouveaux profils pour le moment. Revenez bientôt.</p>');
-      const url = await photoUrl(p.photo);
-      shell('discover', `<h2 class="center">Découvrir</h2><article class="card profile"><div class="photo" ${bg(url)}>${url ? '' : esc(p.name[0])}</div>
-      <div class="body"><h3>${esc(p.name)}, ${p.age}</h3><p class="mut">${esc(p.city)}</p><p>${esc(p.bio)}</p>
-      ${p.ultra && !free ? '<span class="tag">Ultra</span>' : ''}${p.casual ? '<span class="tag">Sans prise de tête</span>' : ''}</div>
-      <div class="row act"><button class="btn" id="no">Passer</button><button class="btn main" id="yes">♥ Coup de cœur</button><button class="btn" id="urg">⚡ Urgent</button></div></article>`);
-      const act = async (like) => { const m = await rpc('swipe', { target: p.id, is_like: like }); if (m) toast(`C'est un match avec ${p.name} !`); i++; next(); };
+      const queue = cityOnly ? list.filter((x) => city(x.city) === city(me.city)) : list;
+      const [p, ...rest] = queue;
+      const soon = rest.slice(0, 4);
+      const [url, ...urls] = await Promise.all([p, ...soon].map((x) => photoUrl(x?.photo)));
+      const head = `<div class="bgfade" ${pic('imgban', '--ban')}></div>
+      <header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hello} ${esc(me.name)} 👋</small><b>${hour >= 18 ? 'Qui vous plaira ce soir ?' : "Qui vous plaira aujourd'hui ?"}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
+      <div class="chips"><button class="${cityOnly ? '' : 'on'}" data-f="0">Tous</button><button class="${cityOnly ? 'on' : ''}" data-f="1">📍 Ma ville</button></div>`;
+      const body = !p
+        ? `<div class="empty"><div>💞</div><h3>Plus de profils pour le moment</h3><p class="mut">Invitez vos proches pour agrandir le cercle.</p><button class="btn main" id="more">Inviter quelqu'un</button></div>`
+        : `<div class="float"><article class="hcard" ${bg(url)}>${url ? '' : `<span class="letter">${esc(p.name[0])}</span>`}
+        <div class="info"><h2>${esc(p.name)}, ${p.age}</h2>${p.city ? `<small>📍 ${esc(p.city)}</small>` : ''}<p>${esc(p.bio)}</p>
+        ${p.ultra && !free ? '<span class="tag">Ultra</span>' : ''}${p.casual ? '<span class="tag">✨ Sans prise de tête</span>' : ''}</div></article></div>
+        <div class="rounds"><button id="no" aria-label="Passer">✕</button><button id="yes" class="love" aria-label="Coup de cœur">♥</button><button id="urg" aria-label="Message urgent">⚡</button></div>
+        ${soon.length ? `<h4>À découvrir ensuite</h4><div class="soon">${soon.map((x, k) => `<button data-s="${x.id}"><span ${bg(urls[k])}>${urls[k] ? '' : esc(x.name[0])}</span>${esc(x.name)}</button>`).join('')}</div>` : ''}`;
+      shell('discover', body, head);
+      on('[data-f]', 'click', (_, el) => {
+        if (el.dataset.f === '1' && !city(me.city)) return toast('Ajoutez votre ville dans Profil');
+        cityOnly = el.dataset.f === '1'; next();
+      });
+      on('#more', 'click', () => views.account());
+      on('[data-s]', 'click', (_, el) => { const x = list.find((y) => y.id === el.dataset.s); list = [x, ...list.filter((y) => y !== x)]; next(); });
+      const act = async (like) => {
+        app.querySelectorAll('.rounds button').forEach((x) => (x.disabled = true));
+        try {
+          if (await rpc('swipe', { target: p.id, is_like: like })) toast(`C'est un match avec ${p.name} !`);
+          list = list.filter((x) => x !== p);
+        } finally { next(); }
+      };
       on('#no', 'click', () => act(false));
       on('#yes', 'click', () => act(true));
       on('#urg', 'click', () => chat(p.id, p.name));
     };
-    next();
+    await next();
   },
 
   async likes() {
