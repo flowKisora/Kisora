@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
-let me = null, timer = null;
+let me = null, timer = null, free = false;
 
 function toast(t) {
   const el = document.getElementById('toast');
@@ -17,7 +17,7 @@ async function rpc(name, args) {
   if (error) { toast(error.message); throw error; }
   return data;
 }
-const tier = () => (me.plan_until && new Date(me.plan_until) > new Date() ? me.plan : null);
+const tier = () => (free ? 'ultra' : me.plan_until && new Date(me.plan_until) > new Date() ? me.plan : null);
 async function photoUrl(path) {
   if (!path) return '';
   const { data } = await sb.storage.from('photos').createSignedUrl(path, 3600);
@@ -41,9 +41,9 @@ function landing() {
   <p class="mut">Le cercle de rencontres sur invitation, réservé aux adultes. Des membres parrainés, des échanges respectueux.</p>
   <div class="row"><button class="btn main" id="join">J'ai une invitation</button></div></section>
   <div class="grid"><div class="card"><h3>Sur invitation</h3><p class="mut">Chaque membre est parrainé par un autre.</p></div>
-  <div class="card"><h3>Jetons d'urgence</h3><p class="mut">Écrivez à quelqu'un sans attendre le match.</p></div>
+  <div class="card"><h3>${free ? "Messages d'urgence" : "Jetons d'urgence"}</h3><p class="mut">Écrivez à quelqu'un sans attendre le match.</p></div>
   <div class="card"><h3>Discrétion</h3><p class="mut">Photos réservées aux membres, blocage en un geste.</p></div></div>
-  <h2>Abonnements</h2>${planCards('join')}
+  ${free ? '<h2 class="center">Lancement : accès 100 % gratuit</h2>' : `<h2>Abonnements</h2>${planCards('join')}`}
   <p class="mut center">18 ans et plus · Toute demande d'argent entre membres est interdite · <a href="cgu.html" style="color:inherit">Conditions</a></p>`;
   on('#in', 'click', () => login());
   on('#join,[data-join]', 'click', () => signup());
@@ -89,8 +89,8 @@ function signup() {
 const TABS = [['discover', 'Découvrir'], ['likes', 'Admirateurs'], ['chats', 'Messages'], ['offers', 'Offres'], ['account', 'Profil']];
 function shell(tab, html) {
   clearInterval(timer);
-  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><span class="mut">${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}</span></div>${html}
-  <nav>${TABS.map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>${html}
+  <nav>${TABS.filter(([id]) => !free || id !== 'offers').map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
 }
 async function reload() {
@@ -110,7 +110,7 @@ const views = {
       const url = await photoUrl(p.photo);
       shell('discover', `<h2 class="center">Découvrir</h2><article class="card profile"><div class="photo" ${bg(url)}>${url ? '' : esc(p.name[0])}</div>
       <div class="body"><h3>${esc(p.name)}, ${p.age}</h3><p class="mut">${esc(p.city)}</p><p>${esc(p.bio)}</p>
-      ${p.ultra ? '<span class="tag">Ultra</span>' : ''}${p.casual ? '<span class="tag">Sans prise de tête</span>' : ''}</div>
+      ${p.ultra && !free ? '<span class="tag">Ultra</span>' : ''}${p.casual ? '<span class="tag">Sans prise de tête</span>' : ''}</div>
       <div class="row act"><button class="btn" id="no">Passer</button><button class="btn main" id="yes">♥ Coup de cœur</button><button class="btn" id="urg">⚡ Urgent</button></div></article>`);
       const act = async (like) => { const m = await rpc('swipe', { target: p.id, is_like: like }); if (m) toast(`C'est un match avec ${p.name} !`); i++; next(); };
       on('#no', 'click', () => act(false));
@@ -186,7 +186,7 @@ const views = {
 async function chat(id, name) {
   shell('chats', `<div class="row"><button class="btn sm" id="back">←</button><h3 style="flex:1">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
   <div class="chat"></div><form class="send"><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
-  <p class="mut">Sans match, votre premier message coûte 1 jeton. N'envoyez jamais d'argent à un membre.</p>`);
+  <p class="mut">${free ? 'Sans match : un seul message tant que la personne ne répond pas, 3 par jour.' : 'Sans match, votre premier message coûte 1 jeton.'} N'envoyez jamais d'argent à un membre.</p>`);
   const box = $('.chat');
   let last = '';
   const load = async () => {
@@ -218,6 +218,7 @@ async function buy(el) {
 async function start() {
   clearInterval(timer);
   if (!sb || cfg.SUPABASE_URL.includes('VOTRE-PROJET')) { landing(); return; }
+  free = (await sb.rpc('free_mode')).data === true;
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (!session) return q.get('invite') ? signup() : landing();
