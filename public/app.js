@@ -35,20 +35,51 @@ let yearly = false;
 const planCards = (cta) => `<div class="row"><button class="btn sm ${yearly ? '' : 'main'}" data-y="0">Mensuel</button><button class="btn sm ${yearly ? 'main' : ''}" data-y="1">Annuel · 2 mois offerts</button></div>
 <div class="grid">${PLANS.map(([id, n, p, f]) => `<div class="card ${id === 'premium' ? 'hot' : ''}"><h3>${n}</h3><div class="price">${fcfa(yearly ? p * 10 : p)}</div><p class="mut">${yearly ? 'par an' : 'par mois'}</p><ul>${f.map((x) => `<li>${x}</li>`).join('')}</ul><button class="btn main" data-${cta}="${id}_${yearly ? 'y' : 'm'}">Choisir ${n}</button></div>`).join('')}</div>`;
 
+/* ---------- Contenu modifiable par l'administrateur ---------- */
+const TEXTS = [
+  ['title', 'Grand titre (slogan)', 'Si tu me donnes un coup...'],
+  ['intro', 'Texte sous le titre', "Le cercle de rencontres réservé aux adultes. Parrainé, discret et respectueux."],
+  ['cap1', 'Légende photo 1', 'Un regard'], ['cap2', 'Légende photo 2', 'Un sourire'], ['cap3', 'Légende photo 3', 'Une soirée'],
+  ['ban_title', 'Titre de la bannière', "Discrétion d'abord"],
+  ['ban_text', 'Texte de la bannière', 'Photos réservées aux membres, blocage et signalement en un geste.'],
+];
+const IMAGES = [['img1', 'Photo 1'], ['img2', 'Photo 2'], ['img3', 'Photo 3'], ['imgban', 'Bannière']];
+let content = {};
+const txt = (k) => esc(content[k] || TEXTS.find((t) => t[0] === k)[2]);
+const pic = (k, v) => (content[k]?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? `style="${v}:url('${esc(content[k])}')"` : '');
+async function loadContent() {
+  const { data } = await sb.from('site_content').select('key,value');
+  content = Object.fromEntries((data || []).map((r) => [r.key, r.value]));
+}
+async function saveContent(rows) {
+  const { error } = await sb.from('site_content').upsert(rows);
+  if (error) { toast(error.message); throw error; }
+  await loadContent();
+}
+// Réduit la photo avant l'envoi (chargement rapide en 4G)
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
+}
+
 function landing() {
-  const shot = (n, t) => `<figure class="shot s${n}"><div></div><figcaption>${t}</figcaption></figure>`;
+  const shot = (n) => `<figure class="shot s${n}" ${pic('img' + n, '--img')}><div></div><figcaption>${txt('cap' + n)}</figcaption></figure>`;
   app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="in">Se connecter</button></div>
   <section class="hero">
     <div><span class="pill">${free ? '✨ Lancement : 100 % gratuit' : '✨ Sur invitation uniquement'}</span>
-    <h1>Si tu me donnes <em>un coup...</em></h1>
-    <p class="mut">Le cercle de rencontres réservé aux adultes. Parrainé, discret et respectueux.</p>
+    <h1>${txt('title').replace(/(\S+\s+\S+)$/, '<em>$1</em>')}</h1>
+    <p class="mut">${txt('intro')}</p>
     <div class="row"><button class="btn main big" data-go>J'ai une invitation →</button></div></div>
-    <div class="deck">${shot(1, 'Un regard')}${shot(2, 'Un sourire')}${shot(3, 'Une soirée')}<span class="heart h1">♥</span><span class="heart h2">♥</span></div>
+    <div class="deck">${shot(1)}${shot(2)}${shot(3)}<span class="heart h1">♥</span><span class="heart h2">♥</span></div>
   </section>
   <div class="ribbon" aria-hidden="true"><div>${'Rencontrer ♥ Discuter ♥ Oser ♥ Se respecter ♥ '.repeat(4)}</div></div>
   <h2 class="center">Comment ça marche</h2>
   <div class="grid">${[['💌', 'Recevez une invitation', 'Un membre vous parraine avec son code.'], ['📸', 'Créez votre profil', 'Une belle photo, quelques mots, et c\'est parti.'], ['💬', 'Faites la rencontre', 'Coup de cœur, match, puis discussion.']].map(([i, t, d]) => `<div class="card step"><span>${i}</span><h3>${t}</h3><p class="mut">${d}</p></div>`).join('')}</div>
-  <section class="banner"><h2>Discrétion d'abord</h2><p>Photos réservées aux membres, blocage et signalement en un geste.</p><button class="btn main big" data-go>Rejoindre KISORA</button></section>
+  <section class="banner" ${pic('imgban', '--ban')}><h2>${txt('ban_title')}</h2><p>${txt('ban_text')}</p><button class="btn main big" data-go>Rejoindre KISORA</button></section>
   ${free ? '' : `<h2>Abonnements</h2>${planCards('join')}`}
   <p class="mut center">Photos d'illustration · 18 ans et plus · Toute demande d'argent entre membres est interdite · <a href="cgu.html" style="color:inherit">Conditions</a></p>`;
   on('#in', 'click', () => login());
@@ -166,9 +197,33 @@ const views = {
     <button class="btn main">Enregistrer</button></form>
     <h2>Mes invitations</h2>${(inv || []).map((c) => `<p>${esc(c.code)} <span class="mut">${c.used_at ? 'utilisée' : 'disponible'}</span> ${c.used_at ? '' : `<button class="btn sm" data-copy="${esc(c.code)}">Copier le lien</button>`}</p>`).join('')}
     <div class="row"><button class="btn" id="inv">Créer une invitation</button></div>
+    ${me.is_admin ? `<h2>Page d'accueil (admin)</h2>
+    ${IMAGES.map(([k, l]) => `<div class="card edit"><b>${l}</b>${content[k] ? `<img src="${esc(content[k])}" alt="">` : '<p class="mut">Image par défaut</p>'}<label>Choisir une nouvelle image<input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp"></label>${content[k] ? `<button class="btn sm" data-reset="${k}">Retirer</button>` : ''}</div>`).join('')}
+    <form id="texts">${TEXTS.map(([k, l, d]) => `<label>${l}<input name="${k}" maxlength="200" value="${esc(content[k] || d)}"></label>`).join('')}<button class="btn main">Publier les textes</button></form>` : ''}
     ${me.is_admin ? `<h2>Signalements (admin)</h2>${reports.map((r) => `<div class="card"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Rien à traiter.</p>'}` : ''}
     <div class="row"><button class="btn" id="out">Se déconnecter</button></div>`);
-    on('form', 'submit', async (e, f) => {
+    on('#texts', 'submit', async (e, f) => {
+      e.preventDefault();
+      await saveContent([...new FormData(f)].map(([key, value]) => ({ key, value: value.trim() })));
+      toast('Accueil mis à jour');
+    });
+    on('[data-img]', 'change', async (_, el) => {
+      if (!el.files[0]) return;
+      toast('Envoi en cours…');
+      let blob;
+      try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible'); }
+      const path = `${crypto.randomUUID()}.jpg`;
+      const up = await sb.storage.from('site').upload(path, blob, { contentType: 'image/jpeg' });
+      if (up.error) return toast(up.error.message);
+      await saveContent([{ key: el.dataset.img, value: sb.storage.from('site').getPublicUrl(path).data.publicUrl }]);
+      toast('Photo remplacée'); views.account();
+    });
+    on('[data-reset]', 'click', async (_, el) => {
+      const { error } = await sb.from('site_content').delete().eq('key', el.dataset.reset);
+      if (error) return toast(error.message);
+      await loadContent(); views.account();
+    });
+    on('form:not(#texts)', 'submit', async (e, f) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f)); d.casual = 'casual' in d;
       const { error } = await sb.from('profiles').update(d).eq('id', me.id);
@@ -225,6 +280,7 @@ async function start() {
   clearInterval(timer);
   if (!sb || cfg.SUPABASE_URL.includes('VOTRE-PROJET')) { landing(); return; }
   free = (await sb.rpc('free_mode')).data === true;
+  await loadContent();
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (!session) return q.get('invite') ? signup() : landing();
