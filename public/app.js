@@ -43,7 +43,7 @@ const TEXTS = [
   ['ban_title', 'Titre de la bannière', "Discrétion d'abord"],
   ['ban_text', 'Texte de la bannière', 'Photos réservées aux membres, blocage et signalement en un geste.'],
 ];
-const IMAGES = [['img1', 'Photo 1'], ['img2', 'Photo 2'], ['img3', 'Photo 3'], ['imgban', 'Bannière']];
+const IMAGES = [['img1', 'Photo 1'], ['img2', 'Photo 2'], ['img3', 'Photo 3'], ['imgban', 'Bannière'], ['imghome', "Fond de l'accueil membre"]];
 let content = {};
 const txt = (k) => esc(content[k] || TEXTS.find((t) => t[0] === k)[2]);
 const pic = (k, v) => (content[k]?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? `style="${v}:url('${esc(content[k])}')"` : '');
@@ -160,7 +160,7 @@ const views = {
     const hour = new Date().getHours();
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${icon}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
-    shell('home', `<div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
+    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
       <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', inv.filter((c) => !c.used_at).length, 'Invitations libres')}</div>
       ${ads.length ? `<h3>À la une</h3><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track" style="--t:${ads.length * 9}s">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">🔥 Découvrir des profils</button>
@@ -249,7 +249,7 @@ const views = {
     if ((accTab === 'admin' || accTab === 'ads') && !me.is_admin) accTab = 'me';
     const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces']] : [])];
     const list = me.is_admin && accTab === 'ads' ? await annonces() : [];
-    const tile = (k, l) => `<div class="tile ${k === 'imgban' ? 'wide' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
+    const tile = (k, l) => `<div class="tile ${k === 'imgban' || k === 'imghome' ? 'wide' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
     const value = (k) => content[k] || TEXTS.find((t) => t[0] === k)[2];
     const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
 
@@ -273,7 +273,7 @@ const views = {
         <button class="btn main">Publier</button></form>
         <h3>Mes annonces</h3><div class="box">${list.map((a) => `<div class="code"><span><b>${esc(a.title)}</b><small>${a.kind === 'ad' ? 'Publicité' : 'Actualité'} · ${!a.active ? 'Masquée' : !live(a) ? 'Expirée' : a.ends_on ? `Jusqu'au ${new Date(a.ends_on).toLocaleDateString('fr-FR')}` : 'Affichée'}</small></span><span class="tools"><button class="btn sm" data-toggle="${a.id}">${a.active ? 'Masquer' : 'Afficher'}</button><button class="btn sm" data-del="${a.id}" aria-label="Supprimer">🗑</button></span></div>`).join('') || '<p class="mut">Aucune annonce.</p>'}</div>
         <p class="mut">Les 3 publicités et les 5 actualités les plus récentes sont affichées.</p>`,
-      admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}</div>
+      admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}${tile('imghome', "Fond de l'accueil membre")}</div>
         <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>
         <div class="box"><details class="ln"><summary><small>🚩 Signalements</small><span>${reports.length ? `${reports.length} à traiter` : 'Aucun à traiter'}</span></summary>${reports.map((r) => `<div class="report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('')}</details></div>`,
     };
