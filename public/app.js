@@ -162,13 +162,45 @@ const views = {
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
       <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', inv.filter((c) => !c.used_at).length, 'Invitations libres')}</div>
-      ${ads.length ? `<h3>À la une</h3><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track" style="--t:${ads.length * 9}s">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
+      ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? '<span><button data-step="-1" aria-label="Publicité précédente">‹</button><button data-step="1" aria-label="Publicité suivante">›</button></span>' : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">🔥 Découvrir des profils</button>
       <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>📣</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || '<div class="newsline"><span>🛡️</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N\'envoyez jamais d\'argent.</small></div></div>'}</div></div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => {
       if (el.dataset.go === 'inv') { accTab = 'inv'; return views.account(); }
       views[el.dataset.go]();
     });
+    const car = $('.car.flow');
+    if (!car) return;
+    const half = () => car.firstElementChild.offsetWidth / 2;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let pos = 0, last = 0, pause = 0, touching = false;
+    const hold = (ms = 3000) => { pause = performance.now() + ms; };
+    car.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+    ['touchend', 'touchcancel'].forEach((e) => car.addEventListener(e, () => { touching = false; hold(); }, { passive: true }));
+    ['wheel', 'pointerdown', 'focusin'].forEach((e) => car.addEventListener(e, () => hold(), { passive: true }));
+    // Flèches : sauter à l'annonce précédente ou suivante
+    on('[data-step]', 'click', (_, el) => {
+      const dir = Number(el.dataset.step), w = car.querySelector('.ad').offsetWidth + 12;
+      hold(4000);
+      if (!still && dir < 0 && car.scrollLeft < w) car.scrollLeft += half();
+      if (!still && dir > 0 && car.scrollLeft >= half()) car.scrollLeft -= half();
+      car.scrollTo({ left: (Math.round(car.scrollLeft / w) + dir) * w, behavior: still ? 'auto' : 'smooth' });
+    });
+    if (still) return;
+    // Glissement continu, que le doigt peut interrompre
+    const glide = (t) => {
+      if (!car.isConnected) return;
+      const dt = Math.min(t - (last || t), 50);
+      last = t;
+      if (touching || t < pause) pos = car.scrollLeft;
+      else {
+        pos += dt * 0.032;
+        if (pos >= half()) pos -= half();
+        car.scrollLeft = pos;
+      }
+      requestAnimationFrame(glide);
+    };
+    requestAnimationFrame(glide);
   },
 
   async discover() {
