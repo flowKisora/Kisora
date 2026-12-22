@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
-let me = null, timer = null, free = false, accTab = 'me';
+let me = null, timer = null, carouselTimer = null, free = false, accTab = 'me';
 
 function toast(t) {
   const el = document.getElementById('toast');
@@ -18,10 +18,21 @@ async function rpc(name, args) {
   return data;
 }
 const tier = () => (free ? 'ultra' : me.plan_until && new Date(me.plan_until) > new Date() ? me.plan : null);
+const photoUrlCache = new Map();
+const photoUrlPending = new Map();
 async function photoUrl(path) {
   if (!path) return '';
-  const { data } = await sb.storage.from('photos').createSignedUrl(path, 3600);
-  return data?.signedUrl || '';
+  const cached = photoUrlCache.get(path);
+  if (cached && cached.expiresAt > Date.now() + 60000) return cached.url;
+  if (photoUrlPending.has(path)) return photoUrlPending.get(path);
+  const pending = (async () => {
+    const { data, error } = await sb.storage.from('photos').createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) return '';
+    photoUrlCache.set(path, { url: data.signedUrl, expiresAt: Date.now() + 50 * 60 * 1000 });
+    return data.signedUrl;
+  })().finally(() => photoUrlPending.delete(path));
+  photoUrlPending.set(path, pending);
+  return pending;
 }
 const bg = (url) => (url ? `style="background-image:url('${esc(url)}')"` : '');
 
@@ -84,11 +95,11 @@ async function saveContent(rows) {
 // Réduit la photo avant l'envoi (chargement rapide en 4G)
 async function shrink(file) {
   const img = await createImageBitmap(file);
-  const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const k = Math.min(1, 960 / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
+  return new Promise((resolve, reject) => c.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Compression impossible')), 'image/jpeg', 0.76));
 }
 
 function landing() {
@@ -152,6 +163,7 @@ const TABS = [['home', 'Accueil'], ['discover', 'Découvrir'], ['likes', 'Admira
 const ICONS = { home: '🏠', discover: '🔥', likes: '💖', chats: '💬', offers: '💎', account: '👤' };
 function shell(tab, html, head) {
   clearInterval(timer);
+  clearInterval(carouselTimer);
   app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   <nav>${TABS.filter(([id]) => !free || id !== 'offers').map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ICONS[id]}</i>${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
@@ -167,17 +179,17 @@ const live = (a) => a.active && (!a.ends_on || a.ends_on >= today());
 const safeLink = (u) => (String(u || '').startsWith('https://') ? esc(u) : '');
 const siteImg = (u) => (String(u || '').startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? `style="--ad:url('${esc(u)}')"` : '');
 async function annonces() {
-  const { data } = await sb.from('annonces').select('*').order('created_at', { ascending: false });
+  const { data } = await sb.from('annonces').select('id,kind,title,body,link,image,active,ends_on,created_at').order('created_at', { ascending: false });
   return data || [];
 }
 
 const views = {
   async home() {
-    const [all, admirers, convs, inv, mine] = await Promise.all([
+    const [all, admirers, convs, availableInv, mine] = await Promise.all([
       annonces(),
       tier() === 'premium' || tier() === 'ultra' ? rpc('admirers') : [],
       rpc('conversations'),
-      sb.from('invites').select('code,used_at').then((r) => r.data || []),
+      sb.from('invites').select('*', { count: 'exact', head: true }).is('used_at', null),
       photoUrl(me.photo),
     ]);
     const ads = all.filter((a) => a.kind === 'ad' && live(a)).slice(0, 3);
@@ -186,8 +198,8 @@ const views = {
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${icon}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span>${free ? '' : `<em>⚡ ${me.tokens}</em>`}</header>
-      <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', inv.filter((c) => !c.used_at).length, 'Invitations libres')}</div>
-      ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? '<span><button data-step="-1" aria-label="Publicité précédente">‹</button><button data-step="1" aria-label="Publicité suivante">›</button></span>' : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
+      <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', availableInv.count ?? 0, 'Invitations libres')}</div>
+      ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? '<span><button data-step="-1" aria-label="Publicité précédente">‹</button><button data-step="1" aria-label="Publicité suivante">›</button></span>' : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${ads.map((a) => link(a, 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, siteImg(a.image))).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">🔥 Découvrir des profils</button>
       <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>📣</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || '<div class="newsline"><span>🛡️</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N\'envoyez jamais d\'argent.</small></div></div>'}</div></div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => {
@@ -196,42 +208,28 @@ const views = {
     });
     const car = $('.car.flow');
     if (!car) return;
-    const half = () => car.firstElementChild.offsetWidth / 2;
+    const cards = [...car.querySelectorAll('.ad')];
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let pos = 0, last = 0, pause = 0, touching = false;
-    const hold = (ms = 3000) => { pause = performance.now() + ms; };
-    car.addEventListener('touchstart', () => { touching = true; }, { passive: true });
-    ['touchend', 'touchcancel'].forEach((e) => car.addEventListener(e, () => { touching = false; hold(); }, { passive: true }));
-    ['wheel', 'pointerdown', 'focusin'].forEach((e) => car.addEventListener(e, () => hold(), { passive: true }));
-    // Flèches : sauter à l'annonce précédente ou suivante
-    on('[data-step]', 'click', (_, el) => {
-      const dir = Number(el.dataset.step), w = car.querySelector('.ad').offsetWidth + 12;
-      hold(4000);
-      if (!still && dir < 0 && car.scrollLeft < w) car.scrollLeft += half();
-      if (!still && dir > 0 && car.scrollLeft >= half()) car.scrollLeft -= half();
-      car.scrollTo({ left: (Math.round(car.scrollLeft / w) + dir) * w, behavior: still ? 'auto' : 'smooth' });
-    });
-    if (still) return;
-    // Glissement continu, que le doigt peut interrompre
-    const glide = (t) => {
-      if (!car.isConnected) return;
-      const dt = Math.min(t - (last || t), 50);
-      last = t;
-      if (touching || t < pause) pos = car.scrollLeft;
-      else {
-        pos += dt * 0.032;
-        if (pos >= half()) pos -= half();
-        car.scrollLeft = pos;
-      }
-      requestAnimationFrame(glide);
+    let resumeAt = 0;
+    const pause = (ms = 7000) => { resumeAt = Date.now() + ms; };
+    const move = (dir) => {
+      const step = cards[0].getBoundingClientRect().width + 12;
+      const current = Math.round(car.scrollLeft / step);
+      const next = (current + dir + cards.length) % cards.length;
+      car.scrollTo({ left: next * step, behavior: still ? 'auto' : 'smooth' });
     };
-    requestAnimationFrame(glide);
+    car.addEventListener('touchstart', () => pause(), { passive: true });
+    ['wheel', 'pointerdown', 'focusin'].forEach((event) => car.addEventListener(event, () => pause(), { passive: true }));
+    on('[data-step]', 'click', (_, el) => { pause(); move(Number(el.dataset.step)); });
+    // Défilement discret : une annonce à la fois, sans boucle d'animation permanente.
+    if (!still) carouselTimer = setInterval(() => {
+      if (!document.hidden && car.isConnected && Date.now() >= resumeAt) move(1);
+    }, 6500);
   },
 
   async discover() {
     if (!tier()) return views.offers();
-    let list = await rpc('discover');
-    const mine = await photoUrl(me.photo);
+    const [list, mine] = await Promise.all([rpc('discover'), photoUrl(me.photo)]);
     let cityOnly = false;
     const city = (c) => String(c || '').trim().toLowerCase();
     const hour = new Date().getHours();
@@ -300,9 +298,12 @@ const views = {
 
   async account() {
     await reload();
-    const url = await photoUrl(me.photo);
-    const { data: inv } = await sb.from('invites').select('code,used_at').order('created_at', { ascending: false });
-    const reports = me.is_admin ? await rpc('admin_reports') : [];
+    const [url, invResult, reports] = await Promise.all([
+      photoUrl(me.photo),
+      sb.from('invites').select('code,used_at').order('created_at', { ascending: false }),
+      me.is_admin ? rpc('admin_reports') : Promise.resolve([]),
+    ]);
+    const inv = invResult.data || [];
     if ((accTab === 'admin' || accTab === 'ads') && !me.is_admin) accTab = 'me';
     const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces']] : [])];
     const list = me.is_admin && accTab === 'ads' ? await annonces() : [];
@@ -376,7 +377,7 @@ const views = {
       let blob;
       try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible'); }
       const path = `${me.id}/${crypto.randomUUID()}`;
-      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '3600' });
       if (up.error) return toast(up.error.message);
       const { error } = await sb.from('profiles').update({ photo: path }).eq('id', me.id);
       if (error) return toast(error.message);
@@ -403,7 +404,7 @@ const views = {
       let blob;
       try { blob = await (isLogo ? trimLogo : shrink)(el.files[0]); } catch { return toast('Image illisible'); }
       const path = `${crypto.randomUUID()}.${isLogo ? 'png' : 'jpg'}`;
-      const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type });
+      const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
       if (up.error) return toast(up.error.message);
       await saveContent([{ key: el.dataset.img, value: sb.storage.from('site').getPublicUrl(path).data.publicUrl }]);
       toast('Photo remplacée'); views.account();
@@ -422,14 +423,18 @@ async function chat(id, name) {
   <div class="chat"></div><form class="send"><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
   <p class="mut">${free ? 'Sans match : un seul message tant que la personne ne répond pas, 3 par jour.' : 'Sans match, votre premier message coûte 1 jeton.'} N'envoyez jamais d'argent à un membre.</p>`);
   const box = $('.chat');
-  let last = '';
+  let last = '', loading = false;
   const load = async () => {
-    const msgs = await rpc('thread', { other: id });
-    const html = msgs.map((m) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}">${m.urgent ? '⚡ ' : ''}${esc(m.body)}</div>`).join('');
-    if (html !== last) { box.innerHTML = last = html; box.scrollTop = box.scrollHeight; }
+    if (loading || document.hidden) return;
+    loading = true;
+    try {
+      const msgs = await rpc('thread', { other: id });
+      const html = msgs.map((m) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}">${m.urgent ? '⚡ ' : ''}${esc(m.body)}</div>`).join('');
+      if (html !== last) { box.innerHTML = last = html; box.scrollTop = box.scrollHeight; }
+    } finally { loading = false; }
   };
   await load();
-  timer = setInterval(load, 5000);
+  timer = setInterval(load, 8000);
   on('#back', 'click', () => views.chats());
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
@@ -452,9 +457,13 @@ async function buy(el) {
 async function start() {
   clearInterval(timer);
   if (!sb || cfg.SUPABASE_URL.includes('VOTRE-PROJET')) { landing(); return; }
-  free = (await sb.rpc('free_mode')).data === true;
-  await loadContent();
-  const { data: { session } } = await sb.auth.getSession();
+  const [freeResult, , sessionResult] = await Promise.all([
+    sb.rpc('free_mode'),
+    loadContent(),
+    sb.auth.getSession(),
+  ]);
+  free = freeResult.data === true;
+  const session = sessionResult.data.session;
   const q = new URLSearchParams(location.search);
   if (!session) return q.get('invite') ? signup() : landing();
   await reload();
