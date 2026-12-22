@@ -90,7 +90,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .chips button{font:600 .82rem Manrope,sans-serif;color:var(--txt);background:#ffffff14;border:0;border-radius:99px;padding:8px 16px;cursor:pointer}
 .chips button.on{background:var(--g);color:#1b0712}
 .float{max-width:390px;margin:auto;padding-top:10px;animation:float 5s ease-in-out infinite}
-.hcard{height:420px;height:clamp(300px,calc(100svh - 440px),440px);border-radius:30px;background:var(--g) center 25%/cover;position:relative;overflow:hidden;box-shadow:0 26px 50px #0009,0 0 40px #ff3d7740;border:1px solid #ffffff2e;animation:in .35s ease}
+.hcard{height:420px;height:clamp(300px,calc(100svh - 480px),440px);border-radius:30px;background:var(--g) center 25%/cover;position:relative;overflow:hidden;box-shadow:0 26px 50px #0009,0 0 40px #ff3d7740;border:1px solid #ffffff2e;animation:in .35s ease}
 .letter{position:absolute;inset:0 0 25% 0;display:grid;place-items:center;font:600 6rem Fraunces,serif}
 .info{position:absolute;inset:auto 0 0 0;padding:60px 18px 42px;background:linear-gradient(transparent,#14091ff2 70%)}
 .info p{font-size:.88rem;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -154,9 +154,9 @@ nav{border-radius:26px;white-space:nowrap}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
 .stats button{background:#221233;border:1px solid var(--line);border-radius:18px;padding:10px 4px;color:var(--txt);font-family:Manrope,sans-serif;cursor:pointer}
 .stats i,.stats b,.stats small{display:block;font-style:normal}.stats b{font-size:1.15rem}.stats small{color:var(--mut);font-size:.7rem}
-.car{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
-.ad{flex:0 0 86%;scroll-snap-align:start;min-height:170px;border-radius:22px;padding:14px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;position:relative;color:#fff;text-decoration:none;overflow-wrap:anywhere;background:linear-gradient(transparent 20%,#14091ff0),var(--ad,linear-gradient(140deg,#ff9f43,#ff3d77)) center/cover,var(--g)}
-.ad:only-child{flex-basis:100%}
+.car{overflow:hidden}.track{display:flex;width:100%}
+.ad{flex:0 0 280px;margin-right:12px;min-height:170px;border-radius:22px;padding:14px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;position:relative;color:#fff;text-decoration:none;overflow-wrap:anywhere;background:linear-gradient(transparent 20%,#14091ff0),var(--ad,linear-gradient(140deg,#ff9f43,#ff3d77)) center/cover,var(--g)}
+.ad:only-child{flex-basis:100%;margin-right:0}
 .ad em{position:absolute;top:10px;left:12px;font-style:normal;font-size:.65rem;background:#000a;border-radius:99px;padding:2px 8px}
 .ad p{font-size:.8rem;margin:2px 0 6px}
 .ad span{background:#fff;color:#14091f;border-radius:99px;font-size:.72rem;font-weight:800;padding:5px 11px}
@@ -176,3 +176,12 @@ nav{max-width:calc(100vw - 16px)}
 .ad:nth-child(2){animation-delay:-1.3s}.ad:nth-child(3){animation-delay:-2.6s}
 @keyframes adfloat{50%{translate:0 -7px}}
 .dots i{cursor:pointer}
+
+/* Nom du site en haut de chaque page */
+.brand{max-width:420px;margin:-6px auto 10px;text-align:center}.brand .logo{font-size:1.35rem}
+
+/* Glissement continu, sans à-coups */
+.flow .track{width:max-content;animation:glide var(--t) linear infinite;will-change:transform}
+.flow:active .track,.flow:focus-within .track{animation-play-state:paused}
+@keyframes glide{to{transform:translate3d(-50%,0,0)}}
+@media(prefers-reduced-motion:reduce){.car.flow{overflow-x:auto}.ad.copy{display:none}}
