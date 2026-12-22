@@ -1,35 +1,4 @@
 const app = document.getElementById('app');
-
-/* Installation PWA Android */
-let kisoraInstallPrompt = null;
-const installButton = document.createElement('button');
-installButton.id = 'install-app';
-installButton.type = 'button';
-installButton.textContent = '⬇ Installer';
-installButton.setAttribute('aria-label', 'Installer KISORA sur cet appareil');
-installButton.hidden = !/Android/i.test(navigator.userAgent);
-document.body.appendChild(installButton);
-window.addEventListener('beforeinstallprompt', (event) => {
-  event.preventDefault();
-  kisoraInstallPrompt = event;
-  installButton.hidden = false;
-});
-installButton.addEventListener('click', async () => {
-  if (!kisoraInstallPrompt) {
-    toast('Pour installer KISORA, ouvrez le site dans Chrome sur Android, puis réessayez.');
-    return;
-  }
-  kisoraInstallPrompt.prompt();
-  await kisoraInstallPrompt.userChoice;
-  kisoraInstallPrompt = null;
-});
-window.addEventListener('appinstalled', () => {
-  installButton.hidden = true;
-  kisoraInstallPrompt = null;
-});
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-}
 const cfg = window.KISORA;
 const sb = window.supabase && window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -74,10 +43,35 @@ const TEXTS = [
   ['ban_title', 'Titre de la bannière', "Discrétion d'abord"],
   ['ban_text', 'Texte de la bannière', 'Photos réservées aux membres, blocage et signalement en un geste.'],
 ];
-const IMAGES = [['img1', 'Photo 1'], ['img2', 'Photo 2'], ['img3', 'Photo 3'], ['imgban', 'Bannière'], ['imghome', "Fond de l'accueil membre"]];
+const IMAGES = [['img1', 'Photo 1'], ['img2', 'Photo 2'], ['img3', 'Photo 3'], ['imgban', 'Bannière'], ['imghome', "Fond de l'accueil membre"], ['logo', 'Logo du site']];
 let content = {};
 const txt = (k) => esc(content[k] || TEXTS.find((t) => t[0] === k)[2]);
 const pic = (k, v) => (content[k]?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? `style="${v}:url('${esc(content[k])}')"` : '');
+// Logo : celui choisi par l'administrateur, sinon logo.png
+const logoSrc = () => (content.logo?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? esc(content.logo) : 'logo.webp');
+const logo = () => `<span class="logo"><img src="${logoSrc()}" alt="KISORA"></span>`;
+// Retire les marges vides autour du logo envoyé, en gardant la transparence
+async function trimLogo(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 900 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const i = (y * c.width + x) * 4;
+    if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) + Math.abs(d[i + 3] - d[3]) > 90) {
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+  }
+  const out = document.createElement('canvas');
+  if (x1 <= x0 || y1 <= y0) { x0 = 0; y0 = 0; x1 = c.width - 1; y1 = c.height - 1; }
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return new Promise((ok) => out.toBlob(ok, 'image/png'));
+}
 async function loadContent() {
   const { data } = await sb.from('site_content').select('key,value');
   content = Object.fromEntries((data || []).map((r) => [r.key, r.value]));
@@ -99,7 +93,7 @@ async function shrink(file) {
 
 function landing() {
   const shot = (n) => `<figure class="shot s${n}" ${pic('img' + n, '--img')}><div></div><figcaption>${txt('cap' + n)}</figcaption></figure>`;
-  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="in">Se connecter</button></div>
+  app.innerHTML = `<div class="top">${logo()}<button class="btn sm" id="in">Se connecter</button></div>
   <section class="hero">
     <div><span class="pill">${free ? '✨ Lancement : 100 % gratuit' : '✨ Sur invitation uniquement'}</span>
     <h1>${txt('title').replace(/(\S+\s+\S+)$/, '<em>$1</em>')}</h1>
@@ -119,7 +113,7 @@ function landing() {
 }
 
 function login() {
-  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="back">← Retour</button></div><h2 class="center">Bon retour</h2>
+  app.innerHTML = `<div class="top">${logo()}<button class="btn sm" id="back">← Retour</button></div><h2 class="center">Bon retour</h2>
   <form><label>E-mail<input name="email" type="email" required></label><label>Mot de passe<input name="password" type="password" required></label><button class="btn main">Se connecter</button></form>`;
   on('#back', 'click', landing);
   on('form', 'submit', async (e, f) => {
@@ -132,7 +126,7 @@ function login() {
 
 function signup() {
   const max = new Date(); max.setFullYear(max.getFullYear() - 18);
-  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="back">← Retour</button></div><h2 class="center">Votre invitation</h2>
+  app.innerHTML = `<div class="top">${logo()}<button class="btn sm" id="back">← Retour</button></div><h2 class="center">Votre invitation</h2>
   <form><label>Code d'invitation<input name="invite" required value="${esc(new URLSearchParams(location.search).get('invite') || '')}" placeholder="KIS-XXXXXXXX"></label>
   <label>Prénom ou pseudo<input name="name" required minlength="2" maxlength="40"></label>
   <label>Date de naissance<input name="birthdate" type="date" required max="${max.toISOString().slice(0, 10)}"></label>
@@ -158,7 +152,7 @@ const TABS = [['home', 'Accueil'], ['discover', 'Découvrir'], ['likes', 'Admira
 const ICONS = { home: '🏠', discover: '🔥', likes: '💖', chats: '💬', offers: '💎', account: '👤' };
 function shell(tab, html, head) {
   clearInterval(timer);
-  app.innerHTML = `${head ? '<div class="brand"><span class="logo">KISORA</span></div>' + head : `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
+  app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   <nav>${TABS.filter(([id]) => !free || id !== 'offers').map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ICONS[id]}</i>${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
 }
@@ -191,7 +185,7 @@ const views = {
     const hour = new Date().getHours();
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${icon}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
-    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
+    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span>${free ? '' : `<em>⚡ ${me.tokens}</em>`}</header>
       <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', inv.filter((c) => !c.used_at).length, 'Invitations libres')}</div>
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? '<span><button data-step="-1" aria-label="Publicité précédente">‹</button><button data-step="1" aria-label="Publicité suivante">›</button></span>' : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">🔥 Découvrir des profils</button>
@@ -248,7 +242,7 @@ const views = {
       const soon = rest.slice(0, 4);
       const [url, ...urls] = await Promise.all([p, ...soon].map((x) => photoUrl(x?.photo)));
       const head = `<div class="bgfade" ${pic('imgban', '--ban')}></div>
-      <header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hello} ${esc(me.name)} 👋</small><b>${hour >= 18 ? 'Qui vous plaira ce soir ?' : "Qui vous plaira aujourd'hui ?"}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
+      <header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hello} ${esc(me.name)} 👋</small><b>${hour >= 18 ? 'Qui vous plaira ce soir ?' : "Qui vous plaira aujourd'hui ?"}</b></span>${free ? '' : `<em>⚡ ${me.tokens}</em>`}</header>
       <div class="chips"><button class="${cityOnly ? '' : 'on'}" data-f="0">Tous</button><button class="${cityOnly ? 'on' : ''}" data-f="1">📍 Ma ville</button></div>`;
       const body = !p
         ? `<div class="empty"><div>💞</div><h3>Plus de profils pour le moment</h3><p class="mut">Invitez vos proches pour agrandir le cercle.</p><button class="btn main" id="more">Inviter quelqu'un</button></div>`
@@ -312,7 +306,7 @@ const views = {
     if ((accTab === 'admin' || accTab === 'ads') && !me.is_admin) accTab = 'me';
     const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces']] : [])];
     const list = me.is_admin && accTab === 'ads' ? await annonces() : [];
-    const tile = (k, l) => `<div class="tile ${k === 'imgban' || k === 'imghome' ? 'wide' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
+    const tile = (k, l) => `<div class="tile ${k === 'imgban' || k === 'imghome' ? 'wide' : ''}${k === 'logo' ? 'wide logotile' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : k === 'logo' ? 'style="background-image:url(logo.webp)"' : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
     const value = (k) => content[k] || TEXTS.find((t) => t[0] === k)[2];
     const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
 
@@ -336,7 +330,7 @@ const views = {
         <button class="btn main">Publier</button></form>
         <h3>Mes annonces</h3><div class="box">${list.map((a) => `<div class="code"><span><b>${esc(a.title)}</b><small>${a.kind === 'ad' ? 'Publicité' : 'Actualité'} · ${!a.active ? 'Masquée' : !live(a) ? 'Expirée' : a.ends_on ? `Jusqu'au ${new Date(a.ends_on).toLocaleDateString('fr-FR')}` : 'Affichée'}</small></span><span class="tools"><button class="btn sm" data-toggle="${a.id}">${a.active ? 'Masquer' : 'Afficher'}</button><button class="btn sm" data-del="${a.id}" aria-label="Supprimer">🗑</button></span></div>`).join('') || '<p class="mut">Aucune annonce.</p>'}</div>
         <p class="mut">Les 3 publicités et les 5 actualités les plus récentes sont affichées.</p>`,
-      admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}${tile('imghome', "Fond de l'accueil membre")}</div>
+      admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}${tile('imghome', "Fond de l'accueil membre")}${tile('logo', 'Logo du site')}</div>
         <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>
         <div class="box"><details class="ln"><summary><small>🚩 Signalements</small><span>${reports.length ? `${reports.length} à traiter` : 'Aucun à traiter'}</span></summary>${reports.map((r) => `<div class="report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('')}</details></div>`,
     };
@@ -405,10 +399,11 @@ const views = {
     on('[data-img]', 'change', async (_, el) => {
       if (!el.files[0]) return;
       toast('Envoi en cours…');
+      const isLogo = el.dataset.img === 'logo';
       let blob;
-      try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible'); }
-      const path = `${crypto.randomUUID()}.jpg`;
-      const up = await sb.storage.from('site').upload(path, blob, { contentType: 'image/jpeg' });
+      try { blob = await (isLogo ? trimLogo : shrink)(el.files[0]); } catch { return toast('Image illisible'); }
+      const path = `${crypto.randomUUID()}.${isLogo ? 'png' : 'jpg'}`;
+      const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type });
       if (up.error) return toast(up.error.message);
       await saveContent([{ key: el.dataset.img, value: sb.storage.from('site').getPublicUrl(path).data.publicUrl }]);
       toast('Photo remplacée'); views.account();
