@@ -146,3 +146,26 @@ nav{border-radius:26px;white-space:nowrap}
 .ln[open] summary:after{transform:rotate(90deg)}
 .ln label{margin-top:8px}
 .report{margin-top:10px}
+
+/* Accueil des membres */
+.home{max-width:420px;margin:auto}
+.home h3{font-size:1rem;margin:16px 0 8px}
+.home .hello .av{background-color:var(--a)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.stats button{background:#221233;border:1px solid var(--line);border-radius:18px;padding:10px 4px;color:var(--txt);font-family:Manrope,sans-serif;cursor:pointer}
+.stats i,.stats b,.stats small{display:block;font-style:normal}.stats b{font-size:1.15rem}.stats small{color:var(--mut);font-size:.7rem}
+.car{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.ad{flex:0 0 86%;scroll-snap-align:start;min-height:170px;border-radius:22px;padding:14px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;position:relative;color:#fff;text-decoration:none;overflow-wrap:anywhere;background:linear-gradient(transparent 20%,#14091ff0),var(--ad,linear-gradient(140deg,#ff9f43,#ff3d77)) center/cover,var(--g)}
+.ad:only-child{flex-basis:100%}
+.ad em{position:absolute;top:10px;left:12px;font-style:normal;font-size:.65rem;background:#000a;border-radius:99px;padding:2px 8px}
+.ad p{font-size:.8rem;margin:2px 0 6px}
+.ad span{background:#fff;color:#14091f;border-radius:99px;font-size:.72rem;font-weight:800;padding:5px 11px}
+.dots{text-align:center}.dots i{display:inline-block;width:6px;height:6px;border-radius:9px;background:#ffffff40;margin:0 3px;transition:width .2s}.dots i.on{width:18px;background:var(--a)}
+.btn.full{display:block;width:100%;margin:14px 0}
+.newsline{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);color:var(--txt);text-decoration:none;overflow-wrap:anywhere}.newsline:last-child{border:0}
+.newsline b{display:block;font-size:.85rem}.newsline small{display:block;color:var(--mut);font-size:.75rem}
+.tools{display:flex;gap:6px;flex:none}.code>span:first-child{min-width:0;overflow-wrap:anywhere}
+.seg button{padding-left:4px;padding-right:4px;font-size:.76rem}
+nav{max-width:calc(100vw - 16px)}
+@media(max-width:430px){nav{gap:0;width:calc(100vw - 16px);justify-content:space-between}nav button{flex:1;min-width:0;padding:7px 1px;font-size:.66rem;overflow:hidden;text-overflow:ellipsis}}
+@media(max-width:370px){nav button{font-size:.6rem}}
