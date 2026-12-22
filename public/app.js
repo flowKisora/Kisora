@@ -1,4 +1,35 @@
 const app = document.getElementById('app');
+
+/* Installation PWA Android */
+let kisoraInstallPrompt = null;
+const installButton = document.createElement('button');
+installButton.id = 'install-app';
+installButton.type = 'button';
+installButton.textContent = '⬇ Installer';
+installButton.setAttribute('aria-label', 'Installer KISORA sur cet appareil');
+installButton.hidden = !/Android/i.test(navigator.userAgent);
+document.body.appendChild(installButton);
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  kisoraInstallPrompt = event;
+  installButton.hidden = false;
+});
+installButton.addEventListener('click', async () => {
+  if (!kisoraInstallPrompt) {
+    toast('Pour installer KISORA, ouvrez le site dans Chrome sur Android, puis réessayez.');
+    return;
+  }
+  kisoraInstallPrompt.prompt();
+  await kisoraInstallPrompt.userChoice;
+  kisoraInstallPrompt = null;
+});
+window.addEventListener('appinstalled', () => {
+  installButton.hidden = true;
+  kisoraInstallPrompt = null;
+});
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
 const cfg = window.KISORA;
 const sb = window.supabase && window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
