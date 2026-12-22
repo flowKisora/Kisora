@@ -208,3 +208,9 @@ nav{max-width:calc(100vw - 16px)}
 #how ol{margin:10px 0 14px 20px}
 #how button{width:100%;margin-top:8px;padding:12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--txt);font:800 .9rem Manrope,sans-serif;cursor:pointer}
 #how .ok{background:var(--g);border:0;color:#1b0712}
+
+/* Fluidité */
+.loading{width:38px;height:38px;margin:22vh auto;border-radius:50%;border:4px solid #ffffff22;border-top-color:var(--a);animation:spin .8s linear infinite}
+@keyframes spin{to{rotate:360deg}}
+.msg.sending{opacity:.55}
+button,a,label{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
