@@ -88,7 +88,7 @@ function landing() {
 }
 
 function login() {
-  app.innerHTML = `<button class="btn sm" id="back">← Retour</button><h2 class="center">Bon retour</h2>
+  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="back">← Retour</button></div><h2 class="center">Bon retour</h2>
   <form><label>E-mail<input name="email" type="email" required></label><label>Mot de passe<input name="password" type="password" required></label><button class="btn main">Se connecter</button></form>`;
   on('#back', 'click', landing);
   on('form', 'submit', async (e, f) => {
@@ -101,7 +101,7 @@ function login() {
 
 function signup() {
   const max = new Date(); max.setFullYear(max.getFullYear() - 18);
-  app.innerHTML = `<button class="btn sm" id="back">← Retour</button><h2 class="center">Votre invitation</h2>
+  app.innerHTML = `<div class="top"><span class="logo">KISORA</span><button class="btn sm" id="back">← Retour</button></div><h2 class="center">Votre invitation</h2>
   <form><label>Code d'invitation<input name="invite" required value="${esc(new URLSearchParams(location.search).get('invite') || '')}" placeholder="KIS-XXXXXXXX"></label>
   <label>Prénom ou pseudo<input name="name" required minlength="2" maxlength="40"></label>
   <label>Date de naissance<input name="birthdate" type="date" required max="${max.toISOString().slice(0, 10)}"></label>
@@ -127,7 +127,7 @@ const TABS = [['home', 'Accueil'], ['discover', 'Découvrir'], ['likes', 'Admira
 const ICONS = { home: '🏠', discover: '🔥', likes: '💖', chats: '💬', offers: '💎', account: '👤' };
 function shell(tab, html, head) {
   clearInterval(timer);
-  app.innerHTML = `${head || `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
+  app.innerHTML = `${head ? '<div class="brand"><span class="logo">KISORA</span></div>' + head : `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   <nav>${TABS.filter(([id]) => !free || id !== 'offers').map(([id, l]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ICONS[id]}</i>${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
 }
@@ -162,34 +162,13 @@ const views = {
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     shell('home', `<div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
       <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', inv.filter((c) => !c.used_at).length, 'Invitations libres')}</div>
-      ${ads.length ? `<h3>À la une</h3><div class="car">${ads.map((a) => link(a, 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, siteImg(a.image))).join('')}</div>${ads.length > 1 ? `<div class="dots">${ads.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}` : ''}
+      ${ads.length ? `<h3>À la une</h3><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track" style="--t:${ads.length * 9}s">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">🔥 Découvrir des profils</button>
       <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>📣</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || '<div class="newsline"><span>🛡️</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N\'envoyez jamais d\'argent.</small></div></div>'}</div></div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => {
       if (el.dataset.go === 'inv') { accTab = 'inv'; return views.account(); }
       views[el.dataset.go]();
     });
-    const car = $('.car');
-    if (!car) return;
-    let cur = 0, pause = 0;
-    const slides = [...car.children];
-    const offset = (el) => el.offsetLeft - slides[0].offsetLeft;
-    car.addEventListener('scroll', () => {
-      const end = car.scrollLeft >= car.scrollWidth - car.clientWidth - 4;
-      cur = end && car.scrollLeft > 0 ? slides.length - 1 : slides.reduce((best, el, k) => (Math.abs(offset(el) - car.scrollLeft) < Math.abs(offset(slides[best]) - car.scrollLeft) ? k : best), 0);
-      app.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k === cur));
-    });
-    // Défilement automatique, mis en pause quand le membre touche une annonce
-    const hold = () => { pause = Date.now() + 6000; };
-    ['pointerdown', 'touchstart', 'touchmove', 'wheel', 'focusin'].forEach((e) => car.addEventListener(e, hold, { passive: true }));
-    app.querySelectorAll('.dots i').forEach((d, k) => d.addEventListener('click', () => { hold(); car.scrollTo({ left: offset(slides[k]), behavior: 'smooth' }); }));
-    if (slides.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      timer = setInterval(() => {
-        if (!car.isConnected) return clearInterval(timer);
-        if (document.hidden || Date.now() < pause) return;
-        car.scrollTo({ left: offset(slides[(cur + 1) % slides.length]), behavior: 'smooth' });
-      }, 3500);
-    }
   },
 
   async discover() {
