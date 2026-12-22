@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 190" role="img" aria-label="KISORA">
+<defs>
+ <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff9f86"/><stop offset=".48" stop-color="#ff3d91"/><stop offset="1" stop-color="#b52cff"/></linearGradient>
+ <linearGradient id="eye" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f5d9ff"/></linearGradient>
+ <filter id="glow" x="-30%" y="-40%" width="160%" height="180%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<g filter="url(#glow)">
+ <text x="18" y="130" fill="url(#g)" font-family="Trebuchet MS,Arial Rounded MT Bold,sans-serif" font-size="116" font-weight="900" letter-spacing="-7">KIS</text>
+ <g transform="translate(350 82)">
+  <path d="M-3 3 Q28 -34 63 3" fill="none" stroke="url(#g)" stroke-width="8" stroke-linecap="round"/>
+  <ellipse cx="22" cy="35" rx="27" ry="37" fill="url(#eye)" stroke="#ff83c6" stroke-width="3"/>
+  <ellipse cx="80" cy="35" rx="27" ry="37" fill="url(#eye)" stroke="#ff83c6" stroke-width="3"/>
+  <ellipse cx="29" cy="38" rx="10" ry="17" fill="#260d31"/>
+  <ellipse cx="73" cy="38" rx="10" ry="17" fill="#260d31"/>
+  <circle cx="33" cy="30" r="4.5" fill="#fff"/><circle cx="77" cy="30" r="4.5" fill="#fff"/>
+ </g>
+ <text x="468" y="130" fill="url(#g)" font-family="Trebuchet MS,Arial Rounded MT Bold,sans-serif" font-size="116" font-weight="900" letter-spacing="-7">RA</text>
+ <path d="M34 153 Q315 190 653 151" fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round"/>
+ <path d="M336 165 C323 151 306 163 336 183 C366 163 349 151 336 165Z" fill="url(#g)"/>
+</g></svg>
