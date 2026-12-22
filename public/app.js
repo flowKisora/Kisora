@@ -123,8 +123,8 @@ function signup() {
 }
 
 /* ---------- Espace membre ---------- */
-const TABS = [['discover', 'Découvrir'], ['likes', 'Admirateurs'], ['chats', 'Messages'], ['offers', 'Offres'], ['account', 'Profil']];
-const ICONS = { discover: '🔥', likes: '💖', chats: '💬', offers: '💎', account: '👤' };
+const TABS = [['home', 'Accueil'], ['discover', 'Découvrir'], ['likes', 'Admirateurs'], ['chats', 'Messages'], ['offers', 'Offres'], ['account', 'Profil']];
+const ICONS = { home: '🏠', discover: '🔥', likes: '💖', chats: '💬', offers: '💎', account: '👤' };
 function shell(tab, html, head) {
   clearInterval(timer);
   app.innerHTML = `${head || `<div class="top"><span class="logo">KISORA</span><span class="mut">${free ? 'Accès gratuit' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
@@ -137,7 +137,45 @@ async function reload() {
   me = data;
 }
 
+const today = () => new Date().toLocaleDateString('en-CA');
+const live = (a) => a.active && (!a.ends_on || a.ends_on >= today());
+const safeLink = (u) => (String(u || '').startsWith('https://') ? esc(u) : '');
+const siteImg = (u) => (String(u || '').startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? `style="--ad:url('${esc(u)}')"` : '');
+async function annonces() {
+  const { data } = await sb.from('annonces').select('*').order('created_at', { ascending: false });
+  return data || [];
+}
+
 const views = {
+  async home() {
+    const [all, admirers, convs, inv, mine] = await Promise.all([
+      annonces(),
+      tier() === 'premium' || tier() === 'ultra' ? rpc('admirers') : [],
+      rpc('conversations'),
+      sb.from('invites').select('code,used_at').then((r) => r.data || []),
+      photoUrl(me.photo),
+    ]);
+    const ads = all.filter((a) => a.kind === 'ad' && live(a)).slice(0, 3);
+    const news = all.filter((a) => a.kind === 'news' && live(a)).slice(0, 5);
+    const hour = new Date().getHours();
+    const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${icon}</i><b>${n}</b><small>${label}</small></button>`;
+    const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
+    shell('home', `<div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'} 👋</small><b>${esc(me.name)}</b></span><em>${free ? '✨ Gratuit' : `⚡ ${me.tokens}`}</em></header>
+      <div class="stats">${stat('likes', '💖', admirers.length, 'Admirateurs')}${stat('chats', '💬', convs.length, 'Conversations')}${stat('inv', '💌', inv.filter((c) => !c.used_at).length, 'Invitations libres')}</div>
+      ${ads.length ? `<h3>À la une</h3><div class="car">${ads.map((a) => link(a, 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, siteImg(a.image))).join('')}</div>${ads.length > 1 ? `<div class="dots">${ads.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}` : ''}
+      <button class="btn main full" data-go="discover">🔥 Découvrir des profils</button>
+      <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>📣</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || '<div class="newsline"><span>🛡️</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N\'envoyez jamais d\'argent.</small></div></div>'}</div></div>`, '<span></span>');
+    on('[data-go]', 'click', (_, el) => {
+      if (el.dataset.go === 'inv') { accTab = 'inv'; return views.account(); }
+      views[el.dataset.go]();
+    });
+    const car = $('.car');
+    car?.addEventListener('scroll', () => {
+      const i = car.scrollLeft >= car.scrollWidth - car.clientWidth - 4 ? ads.length - 1 : Math.round(car.scrollLeft / (car.firstElementChild.offsetWidth + 10));
+      app.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k === i));
+    });
+  },
+
   async discover() {
     if (!tier()) return views.offers();
     let list = await rpc('discover');
@@ -213,8 +251,9 @@ const views = {
     const url = await photoUrl(me.photo);
     const { data: inv } = await sb.from('invites').select('code,used_at').order('created_at', { ascending: false });
     const reports = me.is_admin ? await rpc('admin_reports') : [];
-    if (accTab === 'admin' && !me.is_admin) accTab = 'me';
-    const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Admin']] : [])];
+    if ((accTab === 'admin' || accTab === 'ads') && !me.is_admin) accTab = 'me';
+    const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces']] : [])];
+    const list = me.is_admin && accTab === 'ads' ? await annonces() : [];
     const tile = (k, l) => `<div class="tile ${k === 'imgban' ? 'wide' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
     const value = (k) => content[k] || TEXTS.find((t) => t[0] === k)[2];
     const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
@@ -229,6 +268,16 @@ const views = {
         <button class="btn main">Enregistrer</button></form>`,
       inv: () => `<h3>Mes invitations</h3><div class="box">${(inv || []).map((c) => `<div class="code"><span><b>${esc(c.code)}</b><small class="${c.used_at ? '' : 'ok'}">${c.used_at ? 'Utilisée' : 'Disponible'}</small></span>${c.used_at ? '' : `<button class="btn sm" data-copy="${esc(c.code)}">Copier</button>`}</div>`).join('') || '<p class="mut">Aucune invitation pour le moment.</p>'}</div>
         <button class="btn main full" id="inv">Créer une invitation</button>`,
+      ads: () => `<h3>Nouvelle annonce</h3><form id="ad"><div class="box">
+        <label class="field">Type<select name="kind"><option value="ad">Publicité (À la une)</option><option value="news">Actualité KISORA</option></select></label>
+        <label class="field">Titre<input name="title" required maxlength="60" placeholder="Nom ou titre"></label>
+        <label class="field">Texte<input name="body" maxlength="140" placeholder="Une courte phrase"></label>
+        <label class="field">Lien (facultatif)<input name="link" type="url" pattern="https://.*" maxlength="300" placeholder="https://..."></label>
+        <label class="field">Dernier jour d'affichage (facultatif)<input name="ends_on" type="date" min="${today()}"></label>
+        <label class="field">Image (publicité)<input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label></div>
+        <button class="btn main">Publier</button></form>
+        <h3>Mes annonces</h3><div class="box">${list.map((a) => `<div class="code"><span><b>${esc(a.title)}</b><small>${a.kind === 'ad' ? 'Publicité' : 'Actualité'} · ${!a.active ? 'Masquée' : !live(a) ? 'Expirée' : a.ends_on ? `Jusqu'au ${new Date(a.ends_on).toLocaleDateString('fr-FR')}` : 'Affichée'}</small></span><span class="tools"><button class="btn sm" data-toggle="${a.id}">${a.active ? 'Masquer' : 'Afficher'}</button><button class="btn sm" data-del="${a.id}" aria-label="Supprimer">🗑</button></span></div>`).join('') || '<p class="mut">Aucune annonce.</p>'}</div>
+        <p class="mut">Les 3 publicités et les 5 actualités les plus récentes sont affichées.</p>`,
       admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}</div>
         <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>
         <div class="box"><details class="ln"><summary><small>🚩 Signalements</small><span>${reports.length ? `${reports.length} à traiter` : 'Aucun à traiter'}</span></summary>${reports.map((r) => `<div class="report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('')}</details></div>`,
@@ -238,6 +287,35 @@ const views = {
       <div><b>${esc(me.name)}</b><small>${me.city ? `📍 ${esc(me.city)}` : 'Ville non renseignée'}${me.is_admin ? ' · Administrateur' : ''}</small></div><button id="out" aria-label="Se déconnecter" title="Se déconnecter">⎋</button></div>
       <div class="seg">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
 
+    on('#ad', 'submit', async (e, f) => {
+      e.preventDefault();
+      const btn = f.querySelector('button'); btn.disabled = true;
+      const { file, ...d } = Object.fromEntries(new FormData(f));
+      d.link = d.link.trim() || null; d.ends_on = d.ends_on || null;
+      if (file && file.size) {
+        let blob;
+        try { blob = await shrink(file); } catch { btn.disabled = false; return toast('Image illisible'); }
+        const path = `${crypto.randomUUID()}.jpg`;
+        const up = await sb.storage.from('site').upload(path, blob, { contentType: 'image/jpeg' });
+        if (up.error) { btn.disabled = false; return toast(up.error.message); }
+        d.image = sb.storage.from('site').getPublicUrl(path).data.publicUrl;
+      }
+      const { error } = await sb.from('annonces').insert(d);
+      if (error) { btn.disabled = false; return toast(error.message); }
+      toast('Annonce publiée'); views.account();
+    });
+    on('[data-toggle]', 'click', async (_, el) => {
+      const a = list.find((x) => String(x.id) === el.dataset.toggle);
+      const { error } = await sb.from('annonces').update({ active: !a.active }).eq('id', a.id);
+      if (error) return toast(error.message);
+      views.account();
+    });
+    on('[data-del]', 'click', async (_, el) => {
+      if (!confirm('Supprimer cette annonce ?')) return;
+      const { error } = await sb.from('annonces').delete().eq('id', el.dataset.del);
+      if (error) return toast(error.message);
+      views.account();
+    });
     on('[data-t]', 'click', (_, el) => { accTab = el.dataset.t; views.account(); });
     on('#out', 'click', async () => { await sb.auth.signOut(); me = null; accTab = 'me'; landing(); });
     on('#file', 'change', async (_, el) => {
@@ -335,6 +413,6 @@ async function start() {
     toast(res.status === 'paid' ? 'Paiement confirmé, merci !' : 'Paiement non confirmé pour le moment.');
     return views.offers();
   }
-  views.discover();
+  views.home();
 }
 start();
