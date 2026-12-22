@@ -170,10 +170,26 @@ const views = {
       views[el.dataset.go]();
     });
     const car = $('.car');
-    car?.addEventListener('scroll', () => {
-      const i = car.scrollLeft >= car.scrollWidth - car.clientWidth - 4 ? ads.length - 1 : Math.round(car.scrollLeft / (car.firstElementChild.offsetWidth + 10));
-      app.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k === i));
+    if (!car) return;
+    let cur = 0, pause = 0;
+    const slides = [...car.children];
+    const offset = (el) => el.offsetLeft - slides[0].offsetLeft;
+    car.addEventListener('scroll', () => {
+      const end = car.scrollLeft >= car.scrollWidth - car.clientWidth - 4;
+      cur = end && car.scrollLeft > 0 ? slides.length - 1 : slides.reduce((best, el, k) => (Math.abs(offset(el) - car.scrollLeft) < Math.abs(offset(slides[best]) - car.scrollLeft) ? k : best), 0);
+      app.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k === cur));
     });
+    // Défilement automatique, mis en pause quand le membre touche une annonce
+    const hold = () => { pause = Date.now() + 6000; };
+    ['pointerdown', 'touchstart', 'touchmove', 'wheel', 'focusin'].forEach((e) => car.addEventListener(e, hold, { passive: true }));
+    app.querySelectorAll('.dots i').forEach((d, k) => d.addEventListener('click', () => { hold(); car.scrollTo({ left: offset(slides[k]), behavior: 'smooth' }); }));
+    if (slides.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      timer = setInterval(() => {
+        if (!car.isConnected) return clearInterval(timer);
+        if (document.hidden || Date.now() < pause) return;
+        car.scrollTo({ left: offset(slides[(cur + 1) % slides.length]), behavior: 'smooth' });
+      }, 3500);
+    }
   },
 
   async discover() {
