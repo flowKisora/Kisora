@@ -4,8 +4,7 @@
 body{font-family:Manrope,system-ui,sans-serif;background:radial-gradient(900px 500px at 85% -5%,#5b1a5e 0,transparent 60%),radial-gradient(700px 500px at -10% 40%,#3a1150 0,transparent 60%),var(--bg);color:var(--txt);min-height:100vh;line-height:1.5}
 #app{max-width:980px;margin:auto;padding:20px 16px 100px}
 h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.15}
-.logo{font-family:'Super Bopstar',system-ui,sans-serif;line-height:1;letter-spacing:.035em}
-.logo{font-size:1.6rem;letter-spacing:.12em;background:var(--g);-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo{display:inline-block;width:158px;height:44px;flex:none;background:url('img/kisora-logo.svg') center/contain no-repeat;font-size:0;line-height:0;letter-spacing:0;color:transparent}
 h1{font-size:clamp(2.6rem,9vw,5rem);margin:12px 0}h1 em{background:var(--g);-webkit-background-clip:text;background-clip:text;color:transparent}
 h2{font-size:1.7rem;margin:18px 0 12px}
 p{margin:6px 0}.mut{color:var(--mut)}.center{text-align:center;padding:40px 0}
@@ -180,7 +179,7 @@ nav{max-width:calc(100vw - 16px)}
 .dots i{cursor:pointer}
 
 /* Nom du site en haut de chaque page */
-.brand{max-width:420px;margin:-6px auto 10px;text-align:center}.brand .logo{font-size:1.35rem}
+.brand{max-width:420px;margin:-6px auto 10px;text-align:center}.brand .logo{width:145px;height:40px}
 
 /* Glissement continu ; on peut glisser au doigt ou utiliser les flèches */
 .car.flow{overflow-x:auto}.flow .track{width:max-content}
