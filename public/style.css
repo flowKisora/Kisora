@@ -180,11 +180,11 @@ nav{max-width:calc(100vw - 16px)}
 /* Nom du site en haut de chaque page */
 .brand{max-width:420px;margin:-6px auto 10px;text-align:center}.brand .logo{font-size:1.35rem}
 
-/* Glissement continu, sans à-coups */
-.flow .track{width:max-content;animation:glide var(--t) linear infinite;will-change:transform}
-.flow:active .track,.flow:focus-within .track{animation-play-state:paused}
-@keyframes glide{to{transform:translate3d(-50%,0,0)}}
-@media(prefers-reduced-motion:reduce){.car.flow{overflow-x:auto}.ad.copy{display:none}}
+/* Glissement continu ; on peut glisser au doigt ou utiliser les flèches */
+.car.flow{overflow-x:auto}.flow .track{width:max-content}
+.une{display:flex;justify-content:space-between;align-items:center}
+.une button{width:34px;height:34px;margin-left:8px;border-radius:50%;border:1px solid var(--line);background:#221233;color:var(--txt);font-size:1.3rem;line-height:1;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.ad.copy{display:none}}
 
 /* Nom du site à gauche, figé en haut pendant le défilement */
 .brand,#app>.top{position:sticky;top:0;z-index:5;margin:-20px -16px 12px;padding:12px 16px;background:#14091fe6;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid #3b245280}
