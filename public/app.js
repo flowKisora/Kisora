@@ -48,7 +48,7 @@ let content = {};
 const txt = (k) => esc(content[k] || TEXTS.find((t) => t[0] === k)[2]);
 const pic = (k, v) => (content[k]?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? `style="${v}:url('${esc(content[k])}')"` : '');
 // Logo : celui choisi par l'administrateur, sinon logo.png
-const logoSrc = () => (content.logo?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? esc(content.logo) : 'logo.webp');
+const logoSrc = () => (content.logo?.startsWith(`${cfg.SUPABASE_URL}/storage/v1/object/public/site/`) ? esc(content.logo) : 'logo.png');
 const logo = () => `<span class="logo"><img src="${logoSrc()}" alt="KISORA"></span>`;
 // Retire les marges vides autour du logo envoyé, en gardant la transparence
 async function trimLogo(file) {
@@ -306,7 +306,7 @@ const views = {
     if ((accTab === 'admin' || accTab === 'ads') && !me.is_admin) accTab = 'me';
     const tabs = [['me', 'Profil'], ['inv', 'Invitations'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces']] : [])];
     const list = me.is_admin && accTab === 'ads' ? await annonces() : [];
-    const tile = (k, l) => `<div class="tile ${k === 'imgban' || k === 'imghome' ? 'wide' : ''}${k === 'logo' ? 'wide logotile' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : k === 'logo' ? 'style="background-image:url(logo.webp)"' : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
+    const tile = (k, l) => `<div class="tile ${k === 'imgban' || k === 'imghome' ? 'wide' : ''}${k === 'logo' ? 'wide logotile' : ''}"><label class="thumb" ${content[k] ? `style="background-image:url('${esc(content[k])}')"` : k === 'logo' ? 'style="background-image:url(logo.png)"' : ''}><i>✎</i><input type="file" data-img="${k}" accept="image/jpeg,image/png,image/webp" aria-label="Changer : ${l}"></label><small>${l}${content[k] ? ` · <button data-reset="${k}">Retirer</button>` : ''}</small></div>`;
     const value = (k) => content[k] || TEXTS.find((t) => t[0] === k)[2];
     const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
 
