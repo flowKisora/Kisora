@@ -380,6 +380,9 @@ const views = {
       const path = `${me.id}/${crypto.randomUUID()}`;
       const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
       if (up.error) return toast(up.error.message);
+      const { error } = await sb.from('profiles').update({ photo: path }).eq('id', me.id);
+      if (error) return toast(error.message);
+      views.account();
     });
     on('#info', 'submit', async (e, f) => {
       e.preventDefault();
