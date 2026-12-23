@@ -84,11 +84,11 @@ async function saveContent(rows) {
 // Réduit la photo avant l'envoi (chargement rapide en 4G)
 async function shrink(file) {
   const img = await createImageBitmap(file);
-  const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const k = Math.min(1, 1100 / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
+  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.76));
 }
 
 function landing() {
@@ -249,6 +249,7 @@ const views = {
         : `<div class="float"><article class="hcard" ${bg(url)}>${url ? '' : `<span class="letter">${esc(p.name[0])}</span>`}
         <div class="info"><h2>${esc(p.name)}, ${p.age}</h2>${p.city ? `<small>📍 ${esc(p.city)}</small>` : ''}<p>${esc(p.bio)}</p>
         ${p.ultra && !free ? '<span class="tag">Ultra</span>' : ''}${p.casual ? '<span class="tag">✨ Sans prise de tête</span>' : ''}</div></article></div>
+        <div class="pcinfo"><h2>${esc(p.name)}, ${p.age}</h2>${p.city ? `<p class="mut">📍 ${esc(p.city)}</p>` : ''}<p>${esc(p.bio)}</p>${p.casual ? '<span class="tag">✨ Sans prise de tête</span>' : ''}</div>
         <div class="rounds"><button id="no" aria-label="Passer">✕</button><button id="yes" class="love" aria-label="Coup de cœur">♥</button><button id="urg" aria-label="Message urgent">⚡</button></div>
         ${soon.length ? `<h4>À découvrir ensuite</h4><div class="soon">${soon.map((x, k) => `<button data-s="${x.id}"><span ${bg(urls[k])}>${urls[k] ? '' : esc(x.name[0])}</span>${esc(x.name)}</button>`).join('')}</div>` : ''}`;
       shell('discover', body, head);
@@ -283,8 +284,9 @@ const views = {
   async chats() {
     const list = await rpc('conversations');
     const urls = await Promise.all(list.map((p) => photoUrl(p.photo)));
-    shell('chats', `<h2>Messages</h2>${list.map((p, i) => `<button class="card item" data-i="${i}"><span class="av" ${bg(urls[i])}></span><span><b>${esc(p.name)}</b> ${p.urgent ? '<span class="tag">Urgent</span>' : ''}<br><span class="mut">${esc((p.last || 'Nouveau match, dites bonjour').slice(0, 60))}</span></span></button>`).join('') || '<p class="mut">Aucune conversation pour le moment.</p>'}`);
-    on('[data-i]', 'click', (_, el) => { const p = list[el.dataset.i]; chat(p.id, p.name); });
+    const items = convItems(list, urls);
+    shell('chats', isPC() ? `<div class="inbox"><aside><h2>Messages</h2>${items}</aside><section class="pick"><div>💬</div><p class="mut">Choisissez une conversation.</p></section></div>` : `<h2>Messages</h2>${items}`);
+    openOnClick(list);
   },
 
   async offers() {
@@ -348,7 +350,7 @@ const views = {
         let blob;
         try { blob = await shrink(file); } catch { btn.disabled = false; return toast('Image illisible'); }
         const path = `${crypto.randomUUID()}.jpg`;
-        const up = await sb.storage.from('site').upload(path, blob, { contentType: 'image/jpeg' });
+        const up = await sb.storage.from('site').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
         if (up.error) { btn.disabled = false; return toast(up.error.message); }
         d.image = sb.storage.from('site').getPublicUrl(path).data.publicUrl;
       }
@@ -376,11 +378,8 @@ const views = {
       let blob;
       try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible'); }
       const path = `${me.id}/${crypto.randomUUID()}`;
-      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
       if (up.error) return toast(up.error.message);
-      const { error } = await sb.from('profiles').update({ photo: path }).eq('id', me.id);
-      if (error) return toast(error.message);
-      views.account();
     });
     on('#info', 'submit', async (e, f) => {
       e.preventDefault();
@@ -403,7 +402,7 @@ const views = {
       let blob;
       try { blob = await (isLogo ? trimLogo : shrink)(el.files[0]); } catch { return toast('Image illisible'); }
       const path = `${crypto.randomUUID()}.${isLogo ? 'png' : 'jpg'}`;
-      const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type });
+      const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
       if (up.error) return toast(up.error.message);
       await saveContent([{ key: el.dataset.img, value: sb.storage.from('site').getPublicUrl(path).data.publicUrl }]);
       toast('Photo remplacée'); views.account();
@@ -417,10 +416,23 @@ const views = {
   },
 };
 
+const isPC = () => matchMedia('(min-width:1000px) and (hover:hover) and (pointer:fine)').matches;
+const convItems = (list, urls, current) => list.map((p, i) => `<button class="card item ${p.id === current ? 'sel' : ''}" data-i="${i}"><span class="av" ${bg(urls[i])}></span><span><b>${esc(p.name)}</b> ${p.urgent ? '<span class="tag">Urgent</span>' : ''}<br><span class="mut">${esc((p.last || 'Nouveau match, dites bonjour').slice(0, 60))}</span></span></button>`).join('') || '<p class="mut">Aucune conversation pour le moment.</p>';
+const openOnClick = (list) => on('[data-i]', 'click', (_, el) => { const p = list[el.dataset.i]; chat(p.id, p.name); });
+async function sideList(box, current) {
+  const list = await rpc('conversations');
+  const urls = await Promise.all(list.map((p) => photoUrl(p.photo)));
+  if (!box.isConnected) return;
+  box.innerHTML = `<h2>Messages</h2>${convItems(list, urls, current)}`;
+  openOnClick(list);
+}
+
 async function chat(id, name) {
-  shell('chats', `<div class="row"><button class="btn sm" id="back">←</button><h3 style="flex:1">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
+  const pc = isPC();
+  shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back">←</button><h3 style="flex:1">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
   <div class="chat"></div><form class="send"><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
-  <p class="mut">${free ? 'Sans match : un seul message tant que la personne ne répond pas, 3 par jour.' : 'Sans match, votre premier message coûte 1 jeton.'} N'envoyez jamais d'argent à un membre.</p>`);
+  <p class="mut">${free ? 'Sans match : un seul message tant que la personne ne répond pas, 3 par jour.' : 'Sans match, votre premier message coûte 1 jeton.'} N'envoyez jamais d'argent à un membre.</p>${pc ? '</section></div>' : ''}`);
+  if (pc) sideList($('.inbox aside'), id);
   const box = $('.chat');
   let last = '';
   const load = async () => {
