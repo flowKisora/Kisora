@@ -214,6 +214,15 @@ nav{max-width:calc(100vw - 16px)}
 .car.flow{scrollbar-width:none}.car.flow::-webkit-scrollbar{display:none}
 .pcinfo,.pick{display:none}
 
+/* Certification et équipe */
+.cert{display:inline-grid;place-items:center;width:1.1em;height:1.1em;margin-left:.3em;border-radius:50%;background:#2f9bff;color:#fff;font:800 .65em/1 Manrope,sans-serif;font-style:normal;vertical-align:middle}
+.certbox{padding:14px;margin-top:14px}.certbox label{margin:10px 0}.certbox .btn{display:block;width:100%}
+.pre{white-space:pre-line;overflow-wrap:anywhere}
+.req{padding:14px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.pair span{display:block;aspect-ratio:3/4;border-radius:14px;background:#180b26 center/contain no-repeat}
+.pair figcaption{text-align:center;font-size:.72rem;color:var(--mut);margin-top:4px}
+.seg{flex-wrap:wrap;border-radius:22px}.seg button{flex:1 0 30%}
+
 /* ================= Affichage PC ================= */
 @media (min-width:1000px) and (hover:hover) and (pointer:fine){
 #app{max-width:none;padding:20px 40px 50px}
@@ -270,6 +279,9 @@ h2,h2.center{max-width:none}
 .acc:has(#ad)>#ad{grid-column:1;grid-row:4/span 3}.acc:has(#ad)>.box{grid-column:2;grid-row:4}.acc:has(#ad)>p{grid-column:2;grid-row:5}
 .acc:has(#texts)>.tiles{grid-column:1;grid-row:4/span 3}.acc:has(#texts)>#texts{grid-column:2;grid-row:4}.acc:has(#texts)>.box:not(.tiles){grid-column:2;grid-row:5}
 .thumb{height:170px}.wide .thumb{height:150px}
+.seg button{flex:1}.seg{border-radius:99px;flex-wrap:nowrap}.acc .seg{max-width:760px}
+.certbox{max-width:760px}.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+.pair{max-width:560px}
 
 /* Avant connexion */
 .hero{min-height:calc(100vh - 110px);padding:20px 4vw;gap:4vw}
