@@ -208,3 +208,74 @@ nav{max-width:calc(100vw - 16px)}
 #how ol{margin:10px 0 14px 20px}
 #how button{width:100%;margin-top:8px;padding:12px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--txt);font:800 .9rem Manrope,sans-serif;cursor:pointer}
 #how .ok{background:var(--g);border:0;color:#1b0712}
+
+/* Allègement : pas de flou (coûteux sur téléphone) */
+.brand,#app>.top,nav{backdrop-filter:none;-webkit-backdrop-filter:none;background-color:#1a0c29f7}
+.car.flow{scrollbar-width:none}.car.flow::-webkit-scrollbar{display:none}
+.pcinfo,.pick{display:none}
+
+/* ================= Affichage PC ================= */
+@media (min-width:1000px) and (hover:hover) and (pointer:fine){
+#app{max-width:none;padding:20px 40px 50px}
+.brand,#app>.top{margin:-20px -40px 24px;padding:8px 40px;min-height:80px}
+#app>.top .mut{margin-right:560px}
+nav{position:fixed;top:18px;right:32px;bottom:auto;left:auto;transform:none;z-index:9}
+nav button{display:flex;align-items:center;gap:7px;font-size:.85rem;padding:9px 16px}
+nav i{font-size:1rem}
+h2,h2.center{max-width:none}
+
+/* Accueil membre */
+.home{max-width:none;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:32px;align-content:start}
+.home .hello,.home .stats{grid-column:1/-1;max-width:none;width:100%;margin:0}
+.home .stats{margin-top:18px;gap:16px}.stats button{padding:18px}.stats b{font-size:1.6rem}
+.home .une{grid-column:1;grid-row:3}.home .car{grid-column:1;grid-row:4;min-width:0}
+.home>.btn.full{grid-column:1;grid-row:5;align-self:start}
+.home>h3{grid-column:2;grid-row:3}.home>.box{grid-column:2;grid-row:4/span 2;align-self:start;margin-top:10px}
+.home .ad{flex-basis:34vw;min-height:max(320px,calc(100vh - 440px));padding:24px}.home .ad:only-child{flex-basis:100%}
+.ad b{font-size:1.5rem}.ad p{font-size:1rem}
+
+/* Découvrir */
+#app:has(>.float){display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:repeat(7,max-content) 1fr;column-gap:48px;align-content:start}
+#app:has(>.float)>.brand{grid-column:1/-1}
+#app:has(>.float)>.float{grid-column:1;grid-row:2/span 7;max-width:none;width:100%;padding:0}
+#app:has(>.float) .hcard{height:calc(100vh - 150px);min-height:440px}
+#app:has(>.float) .info{display:none}#app:has(>.float) .letter{inset:0}
+#app:has(>.float)>:is(.hello,.chips,.pcinfo,.rounds,h4,.soon){grid-column:2;max-width:none;width:100%;margin:0 0 22px}
+.pcinfo{display:block}.pcinfo h2{font-size:2.8rem;margin:0 0 6px}.pcinfo p{font-size:1.1rem}
+#app:has(>.float)>.rounds{justify-content:flex-start}
+
+/* Messages */
+.inbox{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2.4fr);gap:28px;align-items:start}
+.inbox aside{height:calc(100vh - 140px);overflow:auto}.inbox aside h2{margin-top:0}
+.inbox .item.sel{border-color:var(--a)}
+.inbox section .row{margin-top:0}.inbox #back{display:none}.inbox .chat{height:calc(100vh - 300px)}
+.inbox .pick{display:grid;place-content:center;text-align:center;height:calc(100vh - 140px);background:#221233aa;border:1px solid var(--line);border-radius:24px}
+.pick div{font-size:4rem}
+
+/* Admirateurs */
+#app>.card.item{display:inline-flex;width:calc(33.333% - 14px);margin:0 14px 14px 0}
+#app>h2{margin-top:0}
+
+/* Profil et administration */
+.acc{max-width:none}
+.acc .seg{max-width:620px}
+.acc form#info{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:24px;align-items:start}
+.acc form#info>.box:first-child{grid-row:span 2}
+.acc:has(#inv) .box{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));column-gap:32px}
+.acc:has(#inv) .btn.full,.acc:has(#inv)>.btn.main{max-width:340px}
+.acc:has(#ad),.acc:has(#texts){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:32px;align-content:start;align-items:start}
+.acc:has(#ad)>:is(.who,.seg),.acc:has(#texts)>:is(.who,.seg){grid-column:1/-1}
+.acc:has(#ad)>h3:nth-of-type(1),.acc:has(#texts)>h3:nth-of-type(1){grid-column:1;grid-row:3}
+.acc:has(#ad)>h3:nth-of-type(2),.acc:has(#texts)>h3:nth-of-type(2){grid-column:2;grid-row:3}
+.acc:has(#ad)>#ad{grid-column:1;grid-row:4/span 3}.acc:has(#ad)>.box{grid-column:2;grid-row:4}.acc:has(#ad)>p{grid-column:2;grid-row:5}
+.acc:has(#texts)>.tiles{grid-column:1;grid-row:4/span 3}.acc:has(#texts)>#texts{grid-column:2;grid-row:4}.acc:has(#texts)>.box:not(.tiles){grid-column:2;grid-row:5}
+.thumb{height:170px}.wide .thumb{height:150px}
+
+/* Avant connexion */
+.hero{min-height:calc(100vh - 110px);padding:20px 4vw;gap:4vw}
+.hero h1{font-size:clamp(3.5rem,5.5vw,6.5rem)}.hero p{font-size:1.2rem}
+.deck{max-width:640px;height:520px}.shot div{height:340px}
+.ribbon{margin-left:-40px;margin-right:-40px}
+.banner{min-height:460px;padding:48px}
+#app>form{max-width:520px}
+}
