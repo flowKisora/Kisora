@@ -142,7 +142,7 @@ nav{border-radius:26px;white-space:nowrap}
 .ln summary{list-style:none;cursor:pointer;position:relative;padding-right:24px}
 .ln summary::-webkit-details-marker{display:none}
 .ln summary span{display:block;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ln summary:after{content:"›";position:absolute;right:2px;top:4px;color:var(--a);font-size:1.4rem;transition:transform .2s}
+.ln summary:after{content:"";position:absolute;right:4px;top:8px;transition:transform .2s}
 .ln[open] summary:after{transform:rotate(90deg)}
 .ln label{margin-top:8px}
 .report{margin-top:10px}
@@ -223,6 +223,32 @@ nav{max-width:calc(100vw - 16px)}
 .pair figcaption{text-align:center;font-size:.72rem;color:var(--mut);margin-top:4px}
 .seg{flex-wrap:wrap;border-radius:22px}.seg button{flex:1 0 30%}
 
+/* Icônes */
+.ic{width:1.1em;height:1.1em;flex:none;display:inline-block;vertical-align:-.17em}
+nav i .ic{width:1.25rem;height:1.25rem}
+.stats i .ic{width:1.4rem;height:1.4rem;color:var(--a)}
+.rounds .ic{width:1em;height:1em;vertical-align:middle}.rounds .love .ic{fill:currentColor}
+.heart .ic{width:1em;height:1em;fill:currentColor}.ribbon .ic{width:.8em;height:.8em;fill:currentColor;margin:0 4px}
+.step span{display:block;color:var(--a)}
+.empty div .ic,.pick div .ic{width:1em;height:1em;color:var(--a)}
+.une button .ic{vertical-align:middle}
+.ln summary:after{content:"";top:8px;width:7px;height:7px;border:solid var(--a);border-width:2px 2px 0 0;rotate:45deg}
+.ln[open] summary:after{rotate:135deg;transform:none}
+.cert{background:none;width:auto;height:auto;font:inherit;color:#2f9bff;margin-left:.3em}
+.vipb{display:inline-block;color:#ffc53d;margin-left:.3em}.cert .ic,.vipb .ic{width:1em;height:1em}
+.auth{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.can-install #app>.top .auth{flex-direction:column;gap:5px}
+.pw{display:flex;position:relative}.pw input{padding-right:48px}
+.eye{position:absolute;right:4px;top:50%;translate:0 -50%;background:none;border:0;color:var(--mut);padding:10px;cursor:pointer;font-size:1.15rem;line-height:0}
+.links{display:grid;gap:4px;justify-items:center}.link{background:none;border:0;color:var(--mut);font:600 .85rem Manrope,sans-serif;text-decoration:underline;cursor:pointer;padding:6px}
+.viphead{text-align:center;padding:18px;border-radius:24px;background:linear-gradient(140deg,#4a3208,#221233 70%);border:1px solid #ffc53d66;margin-bottom:10px}
+.viphead>.ic{width:42px;height:42px;color:#ffc53d}.viphead h2{margin:4px 0}
+.perk{display:flex;gap:12px;align-items:center;padding:9px 0;font-size:.9rem}.perk .ic{color:#ffc53d;width:20px;height:20px}
+.req b,.req small{display:block}.req .btn{margin-top:8px}
+.thread{display:flex;flex-direction:column;gap:6px;margin:10px 0}.thread .msg{background:#ffffff14}.thread .msg.me{background:var(--g)}.thread small{display:block;font-weight:800}
+details.box{padding:12px 14px}details.box form:not(.send){max-width:none;margin:10px 0 0}
+.btn.full.aid{margin-top:-4px}
+
 /* ================= Affichage PC ================= */
 @media (min-width:1000px) and (hover:hover) and (pointer:fine){
 #app{max-width:none;padding:20px 40px 50px}
@@ -238,7 +264,7 @@ h2,h2.center{max-width:none}
 .home .hello,.home .stats{grid-column:1/-1;max-width:none;width:100%;margin:0}
 .home .stats{margin-top:18px;gap:16px}.stats button{padding:18px}.stats b{font-size:1.6rem}
 .home .une{grid-column:1;grid-row:3}.home .car{grid-column:1;grid-row:4;min-width:0}
-.home>.btn.full{grid-column:1;grid-row:5;align-self:start}
+.home>.btn.full{grid-column:1;grid-row:5;align-self:start}.home>.btn.full.aid{grid-row:6;margin-top:0}
 .home>h3{grid-column:2;grid-row:3}.home>.box{grid-column:2;grid-row:4/span 2;align-self:start;margin-top:10px}
 .home .ad{flex-basis:34vw;min-height:max(320px,calc(100vh - 440px));padding:24px}.home .ad:only-child{flex-basis:100%}
 .ad b{font-size:1.5rem}.ad p{font-size:1rem}
@@ -270,8 +296,7 @@ h2,h2.center{max-width:none}
 .acc .seg{max-width:620px}
 .acc form#info{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:24px;align-items:start}
 .acc form#info>.box:first-child{grid-row:span 2}
-.acc:has(#inv) .box{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));column-gap:32px}
-.acc:has(#inv) .btn.full,.acc:has(#inv)>.btn.main{max-width:340px}
+.vipclub,.acc:has(#newtk),.acc:has(.thread){max-width:760px;margin:auto}
 .acc:has(#ad),.acc:has(#texts){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:32px;align-content:start;align-items:start}
 .acc:has(#ad)>:is(.who,.seg),.acc:has(#texts)>:is(.who,.seg){grid-column:1/-1}
 .acc:has(#ad)>h3:nth-of-type(1),.acc:has(#texts)>h3:nth-of-type(1){grid-column:1;grid-row:3}
@@ -291,3 +316,7 @@ h2,h2.center{max-width:none}
 .banner{min-height:460px;padding:48px}
 #app>form{max-width:520px}
 }
+
+.ava i{color:#14091f}
+.ln summary span span{display:inline-block}
+@media(max-width:430px){nav button{font-size:.62rem;letter-spacing:-.02em}}
