@@ -11,7 +11,7 @@
   try { done = localStorage.getItem(KEY) === '1'; } catch {}
 
   const btn = document.createElement('button');
-  btn.type = 'button'; btn.id = 'install'; btn.textContent = '📲 Installer l\'app';
+  btn.type = 'button'; btn.id = 'install'; btn.innerHTML = `${ic('download')} Installer l'app`;
   const show = (on) => { btn.hidden = !on; document.body.classList.toggle('can-install', on); };
   const finish = () => { done = true; store(true); show(false); document.getElementById('how')?.remove(); };
   document.body.appendChild(btn);
@@ -27,8 +27,8 @@
     const box = document.createElement('div');
     box.id = 'how';
     box.innerHTML = `<div><b>Installer KISORA</b><ol>${iphone
-      ? '<li>Touchez le bouton <b>Partager</b> (carré avec une flèche)</li><li>Choisissez <b>Sur l\'écran d\'accueil</b></li><li>Touchez <b>Ajouter</b></li>'
-      : '<li>Ouvrez ce site dans <b>Chrome</b></li><li>Touchez le menu <b>⋮</b></li><li>Choisissez <b>Installer l\'application</b> ou <b>Ajouter à l\'écran d\'accueil</b></li>'}</ol>
+      ? `<li>Touchez le bouton <b>Partager</b> ${ic('share')}</li>` + '<li>Choisissez <b>Sur l\'écran d\'accueil</b></li><li>Touchez <b>Ajouter</b></li>'
+      : '<li>Ouvrez ce site dans <b>Chrome</b></li><li>Touchez le menu <b>' + ic('more') + '</b></li><li>Choisissez <b>Installer l\'application</b> ou <b>Ajouter à l\'écran d\'accueil</b></li>'}</ol>
       <button type="button" class="ok">C'est installé</button><button type="button" class="later">Plus tard</button></div>`;
     document.body.appendChild(box);
     box.querySelector('.ok').onclick = finish;
