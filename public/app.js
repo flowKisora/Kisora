@@ -222,12 +222,41 @@ function newPassword() {
 const TABS = [['home', 'Accueil', 'house'], ['discover', 'Découvrir', 'flame'], ['likes', 'Admirateurs', 'heart'], ['chats', 'Messages', 'message'], ['vip', 'VIP', 'crown'], ['offers', 'Offres', 'gem'], ['account', 'Profil', 'user']];
 // Le compte de gestion n'est pas un membre : pas de Découvrir, Admirateurs, VIP ni Offres
 const OWNER_TABS = [TABS[0], TABS[3], ['help', 'Assistance', 'help'], TABS[6]];
+/* Transitions entre rubriques : un effet visuel seulement, le chargement ne change pas */
+let shown = '';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const contentOf = () => app.querySelectorAll(':scope > :not(nav):not(.brand):not(.top):not(.bgfade)');
+// Dès le toucher : le bouton choisi s'allume et l'ancienne page s'estompe
+app.addEventListener('click', (e) => {
+  const b = e.target.closest('nav [data-tab], .seg [data-t], [data-go]');
+  if (!b || !me || b.classList.contains('on')) return;
+  if (b.matches('[data-tab], [data-t]')) [...b.parentElement.children].forEach((x) => x.classList.toggle('on', x === b));
+  if (calm.matches) return;
+  contentOf().forEach((el) => {
+    const dim = el.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
+    setTimeout(() => dim.cancel(), 6000); // si la page ne s'ouvre pas, on ne reste pas estompé
+  });
+}, true);
+// La nouvelle page apparaît en fondu (pas à chaque rafraîchissement de la même page)
+function enter(key) {
+  if (key === shown) return;
+  shown = key;
+  scrollTo(0, 0);
+  if (calm.matches) return;
+  contentOf().forEach((el) => {
+    // La carte flottante a déjà son mouvement : fondu seul
+    const move = !el.matches('.float');
+    el.animate([{ opacity: 0, ...(move && { translate: '0 14px' }) }, { opacity: 1, ...(move && { translate: '0 0' }) }], { duration: 280, easing: 'cubic-bezier(.2,.7,.3,1)' });
+  });
+}
+
 function shell(tab, html, head) {
   clearInterval(timer);
   const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => !free || id !== 'offers');
   app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   <nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
+  enter(tab === 'account' ? `account-${accTab}` : tab);
 }
 async function reload() {
   const { data: { user } } = await sb.auth.getUser();
