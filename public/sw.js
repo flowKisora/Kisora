@@ -1,11 +1,12 @@
-const CACHE_NAME = 'kisora-static-v2';
+const CACHE_NAME = 'kisora-static-v3';
 const PRECACHE = [
   '/',
   '/index.html',
-  '/style.css?v=20261222-1',
-  '/app.js?v=20261222-1',
-  '/install.js?v=20261222-1',
-  '/config.js?v=20261222-1',
+  '/style.css',
+  '/app.js',
+  '/icons.js',
+  '/install.js',
+  '/config.js',
   '/manifest.webmanifest',
   '/cgu.html',
   '/logo.png',
