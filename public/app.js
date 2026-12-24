@@ -143,6 +143,7 @@ function landing() {
   <section class="banner" ${pic('imgban', '--ban')}><h2>${txt('ban_title')}</h2><p>${txt('ban_text')}</p><button class="btn main big" data-go>Rejoindre KISORA</button></section>
   ${free ? '' : `<h2>Abonnements</h2>${planCards('join')}`}
   <p class="mut center">Photos d'illustration · 18 ans et plus · Toute demande d'argent entre membres est interdite · <a href="cgu.html" style="color:inherit">Conditions</a></p>`;
+  enter('landing');
   on('#in', 'click', () => login());
   on('#up', 'click', () => signup());
   on('[data-go],[data-join]', 'click', () => signup());
@@ -154,6 +155,7 @@ function login() {
   app.innerHTML = `${backBar()}<h2 class="center">Bon retour</h2>
   <form><label>E-mail<input name="email" type="email" required></label><label>Mot de passe${passwordInput('autocomplete="current-password"')}</label><button class="btn main">Se connecter</button></form>
   <p class="links"><button class="link" id="forgot">Mot de passe oublié ?</button><button class="link" id="up">Créer un compte</button><button class="link" id="aid">${ic('help')} Je n'arrive pas à me connecter</button></p>`;
+  enter('login');
   on('#back', 'click', landing);
   on('#up', 'click', signup);
   on('#aid', 'click', guestHelp);
@@ -181,6 +183,7 @@ function signup() {
   <label>E-mail<input name="email" type="email" required></label><label>Mot de passe (8 caractères min.)${passwordInput('minlength="8" autocomplete="new-password"')}</label>
   <label class="check"><input type="checkbox" required> J'ai 18 ans ou plus et j'accepte <a href="cgu.html" target="_blank" style="color:inherit">les conditions</a></label>
   <button class="btn main">S'inscrire</button></form>`;
+  enter('signup');
   on('#back', 'click', landing);
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
@@ -201,6 +204,7 @@ function guestHelp() {
   <label>E-mail ou numéro pour vous recontacter<input name="contact" required minlength="6" maxlength="100"></label>${subjectSelect()}
   <label>Expliquez le problème (n'écrivez jamais votre mot de passe)<textarea name="body" rows="5" required maxlength="1000"></textarea></label>
   <button class="btn main">Envoyer</button></form>`;
+  enter('guest');
   on('#back', 'click', login);
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
@@ -237,26 +241,30 @@ app.addEventListener('click', (e) => {
     setTimeout(() => dim.cancel(), 6000); // si la page ne s'ouvre pas, on ne reste pas estompé
   });
 }, true);
-// La nouvelle page apparaît en fondu (pas à chaque rafraîchissement de la même page)
+// La nouvelle page arrive en glissant : de la droite si on avance dans le menu, de la gauche si on revient
+const ORDER = ['landing', 'login', 'signup', 'guest', 'home', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
+  'account-me', 'account-admin', 'account-ads', 'account-vipadm', 'account-certif', 'account-team'];
 function enter(key) {
-  if (key === shown) return;
+  if (key === shown) return; // pas d'effet quand la même page se rafraîchit
+  const rank = (k) => ORDER.indexOf(k.startsWith('chat:') ? 'chat' : k);
+  const from = shown && rank(key) < rank(shown) ? -36 : 36;
   shown = key;
   scrollTo(0, 0);
   if (calm.matches) return;
   contentOf().forEach((el) => {
     // La carte flottante a déjà son mouvement : fondu seul
     const move = !el.matches('.float');
-    el.animate([{ opacity: 0, ...(move && { translate: '0 14px' }) }, { opacity: 1, ...(move && { translate: '0 0' }) }], { duration: 280, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    el.animate([{ opacity: 0, ...(move && { translate: `${from}px 0` }) }, { opacity: 1, ...(move && { translate: '0 0' }) }], { duration: 360, easing: 'cubic-bezier(.2,.7,.3,1)' });
   });
 }
 
-function shell(tab, html, head) {
+function shell(tab, html, head, key) {
   clearInterval(timer);
   const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => !free || id !== 'offers');
   app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   <nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
   on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
-  enter(tab === 'account' ? `account-${accTab}` : tab);
+  enter(key || (tab === 'account' ? `account-${accTab}` : tab));
 }
 async function reload() {
   const { data: { user } } = await sb.auth.getUser();
@@ -691,7 +699,7 @@ async function chat(id, name) {
   const pc = isPC();
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
   <div class="chat"></div><form class="send"><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
-  <p class="mut">${me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`);
+  <p class="mut">${me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
