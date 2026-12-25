@@ -2,7 +2,35 @@ const app = document.getElementById('app');
 const cfg = window.KISORA;
 // Lien « mot de passe oublié » : à lire avant que Supabase ne nettoie l'adresse
 let recovering = location.hash.includes('type=recovery');
-const sb = window.supabase && window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+
+// Mémoire courte : revenir sur une rubrique ne redemande pas au serveur ce qu'il vient d'envoyer.
+// Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
+const TTL = 30000, memo = new Map(), signed = new Map();
+const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode'];
+const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find'];
+let generation = 0;
+const wipe = () => { generation++; memo.clear(); };
+async function quickFetch(input, init = {}) {
+  const url = String(input?.url || input), path = url.split('?')[0], method = (init.method || 'GET').toUpperCase();
+  const name = path.match(/\/rest\/v1\/rpc\/(\w+)$/)?.[1];
+  if (!path.includes('/rest/v1/') || (name ? !CACHED.includes(name) : method !== 'GET')) {
+    const quiet = method === 'GET' || method === 'HEAD' || QUIET.includes(name) || path.includes('/storage/v1/object/sign/');
+    if (!quiet) wipe();
+    try { return await fetch(input, init); } finally { if (!quiet) wipe(); }
+  }
+  const head = new Headers(init.headers);
+  const key = [url, init.body, head.get('Authorization'), head.get('Accept')].join('|');
+  let hit = memo.get(key);
+  if (!hit || Date.now() - hit.at > TTL) {
+    const born = generation;
+    hit = { at: Date.now(), res: fetch(input, init) };
+    memo.set(key, hit);
+    hit.res.then((r) => { if (!r.ok || born !== generation) memo.delete(key); }, () => memo.delete(key));
+  }
+  return (await hit.res).clone();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wipe(); });
+const sb = window.supabase && window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { global: { fetch: quickFetch } });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
@@ -23,10 +51,15 @@ async function rpc(name, args) {
   return data;
 }
 const tier = () => (free ? 'ultra' : me.plan_until && new Date(me.plan_until) > new Date() ? me.plan : null);
-async function photoUrl(path) {
-  if (!path) return '';
-  const { data } = await sb.storage.from('photos').createSignedUrl(path, 3600);
-  return data?.signedUrl || '';
+function photoUrl(path) {
+  if (!path) return Promise.resolve('');
+  let hit = signed.get(path);
+  if (!hit || Date.now() - hit.at > 3000000) {
+    hit = { at: Date.now(), url: sb.storage.from('photos').createSignedUrl(path, 3600).then(({ data }) => data?.signedUrl || '') };
+    signed.set(path, hit);
+    hit.url.then((u) => { if (!u) signed.delete(path); }, () => signed.delete(path));
+  }
+  return hit.url;
 }
 const bg = (url) => (url ? `style="background-image:url('${esc(url)}')"` : '');
 
@@ -320,7 +353,7 @@ app.addEventListener('click', (e) => {
   if (b.matches('[data-tab], [data-t], [data-side]')) [...b.parentElement.children].forEach((x) => x.classList.toggle('on', x === b));
   if (calm.matches) return;
   contentOf().forEach((el) => {
-    const dim = el.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
+    const dim = el.animate([{ opacity: 1 }, { opacity: 0.55 }], { duration: 220, easing: 'ease-out', fill: 'forwards' });
     setTimeout(() => dim.cancel(), 6000); // si la page ne s'ouvre pas, on ne reste pas estompé
   });
 }, true);
@@ -330,14 +363,14 @@ const ORDER = ['landing', 'login', 'signup', 'guest', 'home', 'members', 'discov
 function enter(key) {
   if (key === shown) return; // pas d'effet quand la même page se rafraîchit
   const rank = (k) => ORDER.indexOf(k.startsWith('chat:') ? 'chat' : k);
-  const from = shown && rank(key) < rank(shown) ? -36 : 36;
+  const from = shown && rank(key) < rank(shown) ? -16 : 16;
   shown = key;
   scrollTo(0, 0);
   if (calm.matches) return;
   contentOf().forEach((el) => {
     // La carte flottante a déjà son mouvement : fondu seul
     const move = !el.matches('.float');
-    el.animate([{ opacity: 0, ...(move && { translate: `${from}px 0` }) }, { opacity: 1, ...(move && { translate: '0 0' }) }], { duration: 360, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    el.animate([{ opacity: 0.4, ...(move && { translate: `${from}px 0` }) }, { opacity: 1, ...(move && { translate: '0 0' }) }], { duration: 260, easing: 'cubic-bezier(.22,.61,.36,1)' });
   });
 }
 
@@ -349,16 +382,20 @@ function shell(tab, html, head, key) {
   app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   ${side}<nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === (me.is_owner && tab === 'account' && accTab !== 'me' ? 'home' : tab) ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
   document.body.classList.toggle('owner', me.is_owner === true);
-  on('[data-tab]', 'click', (_, el) => { if (el.dataset.tab === 'account' && me.is_owner) accTab = 'me'; views[el.dataset.tab](); });
+  on('[data-tab]', 'click', (_, el) => { if (el.dataset.tab === tab) wipe(); if (el.dataset.tab === 'account' && me.is_owner) accTab = 'me'; views[el.dataset.tab](); });
   on('[data-side]', 'click', (_, el) => go(el.dataset.side));
   enter(key || (tab === 'account' ? `account-${accTab}` : tab));
 }
 async function reload() {
-  const { data: { user } } = await sb.auth.getUser();
-  const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
-  me = data;
-  me.invite = (await sb.from('vip_requests').select('status,code').eq('user_id', user.id).maybeSingle()).data || null;
-  me.phone = (await sb.rpc('my_phone')).data || '';
+  const { data: { session } } = await sb.auth.getSession();
+  const id = session.user.id;
+  const [profile, invite, phone] = await Promise.all([
+    sb.from('profiles').select('*').eq('id', id).single(),
+    sb.from('vip_requests').select('status,code').eq('user_id', id).maybeSingle(),
+    sb.rpc('my_phone'),
+  ]);
+  me = profile.data;
+  if (me) Object.assign(me, { invite: invite.data || null, phone: phone.data || '' });
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -373,12 +410,11 @@ async function annonces() {
 const views = {
   async home() {
     if (me.is_owner) return ownerHome();
-    await reload();
-    const [all, admirers, convs, mine, fresh, casts] = await Promise.all([
+    const [mine, all, admirers, convs, fresh, casts] = await Promise.all([
+      reload().then(() => photoUrl(me.photo)),
       annonces(),
       tier() === 'premium' || tier() === 'ultra' ? rpc('admirers') : [],
       rpc('conversations'),
-      photoUrl(me.photo),
       soft('new_members'),
       soft('my_broadcasts'),
     ]);
@@ -443,10 +479,9 @@ const views = {
 
   async discover() {
     if (!tier()) return views.offers();
-    let list = await rpc('discover');
+    let [list, mine] = await Promise.all([rpc('discover'), photoUrl(me.photo)]);
     const bmap = await badges(list);
     const mark = (x) => marks(bmap, x.id);
-    const mine = await photoUrl(me.photo);
     let cityOnly = false;
     const city = (c) => String(c || '').trim().toLowerCase();
     const hour = new Date().getHours();
@@ -558,21 +593,29 @@ const views = {
 
   async account() {
     await reload();
-    const url = await photoUrl(me.photo);
-    const reports = me.is_admin ? await rpc('admin_reports') : [];
     if (['admin', 'ads', 'certif', 'vipadm', 'reports', 'cast'].includes(accTab) && !me.is_admin) accTab = 'me';
     if (accTab === 'team' && !me.is_owner) accTab = 'me';
     const hasCert = me.certified !== undefined;
     const tabs = [['me', 'Profil'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces'], ['vipadm', 'VIP'], ['cast', 'Diffusion'], ['reports', 'Signal.']] : []), ...(me.is_admin && hasCert ? [['certif', 'Certif.']] : []), ...(me.is_owner ? [['team', 'Équipe']] : []), ...(me.is_owner ? [] : [['help', 'Assistance']])];
     // Certification : ma demande, la liste à traiter, l'équipe
-    const myReq = hasCert && !me.is_owner && accTab === 'me' && !me.certified ? (await sb.from('certif_requests').select('status,gesture').eq('user_id', me.id).maybeSingle()).data : null;
-    const gesture = hasCert && !me.is_owner && accTab === 'me' && !me.certified && myReq?.status !== 'pending' ? await rpc('certif_gesture') : '';
-    const requests = accTab === 'certif' ? await rpc('admin_certifs') : [];
-    const reqPhotos = await Promise.all(requests.map((r) => photoUrl(r.photo)));
-    const reqSelfies = await Promise.all(requests.map(async (r) => (r.selfie ? (await sb.storage.from('certif').createSignedUrl(r.selfie, 3600)).data?.signedUrl || '' : '')));
-    const team = accTab === 'team' ? await rpc('owner_members', { q: '' }) : [];
-    const sent = accTab === 'cast' ? (await sb.from('broadcasts').select('*').order('id', { ascending: false })).data || [] : [];
-    const codes = accTab === 'vipadm' ? (await sb.from('invites').select('code,used_at,for_user').order('created_at', { ascending: false })).data || [] : [];
+    const asking = hasCert && !me.is_owner && accTab === 'me' && !me.certified;
+    const [url, reports, [myReq, gesture], [requests, reqPhotos, reqSelfies], team, sent, codes] = await Promise.all([
+      photoUrl(me.photo),
+      me.is_admin ? rpc('admin_reports') : [],
+      (async () => {
+        const req = asking ? (await sb.from('certif_requests').select('status,gesture').eq('user_id', me.id).maybeSingle()).data : null;
+        return [req, asking && req?.status !== 'pending' ? await rpc('certif_gesture') : ''];
+      })(),
+      (async () => {
+        const reqs = accTab === 'certif' ? await rpc('admin_certifs') : [];
+        return [reqs,
+          await Promise.all(reqs.map((r) => photoUrl(r.photo))),
+          await Promise.all(reqs.map(async (r) => (r.selfie ? (await sb.storage.from('certif').createSignedUrl(r.selfie, 3600)).data?.signedUrl || '' : '')))];
+      })(),
+      accTab === 'team' ? rpc('owner_members', { q: '' }) : [],
+      accTab === 'cast' ? sb.from('broadcasts').select('*').order('id', { ascending: false }).then((r) => r.data || []) : [],
+      accTab === 'vipadm' ? sb.from('invites').select('code,used_at,for_user').order('created_at', { ascending: false }).then((r) => r.data || []) : [],
+    ]);
     const person = (m) => `<div class="code"><span><b>${esc(m.name)}</b><small>${m.age} ans${m.city ? ` · ${esc(m.city)}` : ''}${m.is_admin ? ' · Admin adjoint' : ''}</small></span><button class="btn sm ${m.is_admin ? '' : 'main'}" data-adm="${m.id}" data-make="${m.is_admin ? 0 : 1}" data-name="${esc(m.name)}">${m.is_admin ? 'Retirer' : 'Nommer admin'}</button></div>`;
     const certBox = () => {
       if (!hasCert || me.is_owner) return '';
@@ -711,7 +754,7 @@ const views = {
       views.account();
     });
     on('[data-t]', 'click', (_, el) => { if (el.dataset.t === 'help') return views.help(); accTab = el.dataset.t; views.account(); });
-    on('#out', 'click', async () => { if (pushOk()) await disablePush(); localStorage.removeItem('kisora-push'); clearInterval(pinger); document.body.classList.remove('owner'); await sb.auth.signOut(); me = null; accTab = 'me'; landing(); });
+    on('#out', 'click', async () => { if (pushOk()) await disablePush(); localStorage.removeItem('kisora-push'); clearInterval(pinger); document.body.classList.remove('owner'); await sb.auth.signOut(); wipe(); signed.clear(); me = null; accTab = 'me'; landing(); });
     on('#file', 'change', async (_, el) => {
       if (!el.files[0]) return;
       toast('Envoi en cours…', 'clock');
@@ -936,8 +979,7 @@ async function buy(el) {
 async function start() {
   clearInterval(timer);
   if (!sb || cfg.SUPABASE_URL.includes('VOTRE-PROJET')) { landing(); return; }
-  free = (await sb.rpc('free_mode')).data === true;
-  await loadContent();
+  [free] = await Promise.all([sb.rpc('free_mode').then((r) => r.data === true), loadContent()]);
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (recovering) return newPassword();
@@ -955,5 +997,4 @@ async function start() {
   }
   views.home();
 }
-if (sb) sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(newPassword, 0); } });
-start();
+if (sb) sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(newPassword, 0); } });start();
