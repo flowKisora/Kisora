@@ -9,14 +9,17 @@ const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventLis
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
 let me = null, timer = null, free = false, accTab = 'me';
 
-function toast(t) {
+// Pastille discrète : kind = 'check' (succès), 'help' (problème), 'clock' (en cours), 'heart' (match)
+function toast(t, kind = 'check') {
   const el = document.getElementById('toast');
-  el.textContent = t; el.classList.add('show');
-  clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('show'), 4000);
+  el.innerHTML = `${ic(kind)}<span></span>`;
+  el.lastElementChild.textContent = t;
+  el.className = `show ${kind}`;
+  clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('show'), kind === 'help' ? 4500 : 2200);
 }
 async function rpc(name, args) {
   const { data, error } = await sb.rpc(name, args);
-  if (error) { toast(error.message); throw error; }
+  if (error) { toast(error.message, 'help'); throw error; }
   return data;
 }
 const tier = () => (free ? 'ultra' : me.plan_until && new Date(me.plan_until) > new Date() ? me.plan : null);
@@ -44,6 +47,16 @@ const marks = (map, id) => (map?.get(id)?.certified ? certBadge : '') + (map?.ge
 const vipVisible = () => isVip() || Boolean(me.invite);
 const COUNTRIES = ['Bénin', 'Togo', "Côte d'Ivoire", 'Sénégal', 'Burkina Faso', 'Niger', 'Mali', 'Nigeria', 'Ghana', 'Cameroun', 'Gabon', 'France', 'Autre'];
 const countrySelect = (value, first = 'Choisir', required = 'required') => `<select name="country" ${required}><option value="">${first}</option>${COUNTRIES.map((c) => `<option ${c === value ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+// Téléphone : indicatif selon le pays, numéro enregistré au format international
+const DIAL = { 'Bénin': '+229', Togo: '+228', "Côte d'Ivoire": '+225', 'Sénégal': '+221', 'Burkina Faso': '+226', Niger: '+227', Mali: '+223', Nigeria: '+234', Ghana: '+233', Cameroun: '+237', Gabon: '+241', France: '+33' };
+function fullPhone(raw, country) {
+  let n = String(raw || '').replace(/[\s.()/-]/g, '');
+  if (!n) return '';
+  if (n.startsWith('00')) n = `+${n.slice(2)}`;
+  if (!n.startsWith('+') && DIAL[country]) n = DIAL[country] + (['France', 'Nigeria', 'Ghana', 'Gabon'].includes(country) ? n.replace(/^0/, '') : n);
+  return n;
+}
+const phoneError = (n) => (/^\+229(?!01\d{8}$)/.test(n) ? 'Au Bénin, le numéro a 10 chiffres et commence par 01' : /^\+[1-9]\d{7,14}$/.test(n) ? '' : 'Numéro de téléphone invalide');
 // Appel sans message d'erreur, pour les éléments facultatifs
 const soft = async (fn, args) => (await sb.rpc(fn, args)).data || [];
 
@@ -65,11 +78,11 @@ async function subscribePush() {
 }
 async function enablePush() {
   try {
-    if (await Notification.requestPermission() !== 'granted') return toast('Notifications refusées. Autorisez-les dans les réglages du téléphone.');
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications refusées. Autorisez-les dans les réglages du téléphone.', 'help');
     localStorage.removeItem('kisora-push');
     await subscribePush();
     toast('Notifications activées');
-  } catch { toast('Impossible d\'activer les notifications sur cet appareil'); }
+  } catch { toast('Impossible d\'activer les notifications sur cet appareil', 'help'); }
 }
 async function disablePush() {
   localStorage.setItem('kisora-push', 'non');
@@ -150,17 +163,22 @@ async function loadContent() {
 }
 async function saveContent(rows) {
   const { error } = await sb.from('site_content').upsert(rows);
-  if (error) { toast(error.message); throw error; }
+  if (error) { toast(error.message, 'help'); throw error; }
   await loadContent();
 }
-// Réduit la photo avant l'envoi (chargement rapide en 4G)
-async function shrink(file) {
+// Réduit et compresse l'image sur l'appareil avant l'envoi (WebP, sinon JPEG)
+async function shrink(file, max = 1100) {
   const img = await createImageBitmap(file);
-  const k = Math.min(1, 1100 / Math.max(img.width, img.height));
+  const k = Math.min(1, max / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.76));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const make = (type, q) => new Promise((ok) => c.toBlob(ok, type, q));
+  const webp = await make('image/webp', 0.82);
+  return webp?.type === 'image/webp' ? webp : make('image/jpeg', 0.8);
 }
 
 function landing() {
@@ -189,22 +207,31 @@ function landing() {
 const backBar = () => `<div class="top">${logo()}<button class="btn sm" id="back">${ic('back')} Retour</button></div>`;
 function login() {
   app.innerHTML = `${backBar()}<h2 class="center">Bon retour</h2>
-  <form><label>E-mail<input name="email" type="email" required></label><label>Mot de passe${passwordInput('autocomplete="current-password"')}</label><button class="btn main">Se connecter</button></form>
+  <form><label>E-mail ou numéro<input name="login" required autocomplete="username" autocapitalize="none" placeholder="Hors Bénin : +228…"></label><label>Mot de passe${passwordInput('autocomplete="current-password"')}</label><button class="btn main">Se connecter</button></form>
   <p class="links"><button class="link" id="forgot">Mot de passe oublié ?</button><button class="link" id="up">Créer un compte</button><button class="link" id="aid">${ic('help')} Je n'arrive pas à me connecter</button></p>`;
   enter('login');
   on('#back', 'click', landing);
   on('#up', 'click', signup);
   on('#aid', 'click', guestHelp);
   on('#forgot', 'click', async () => {
-    const email = $('input[name=email]').value.trim();
-    if (!email) return toast('Écrivez d\'abord votre e-mail ci-dessus');
+    const email = $('input[name=login]').value.trim();
+    if (!email.includes('@')) return toast('Écrivez d\'abord votre e-mail ci-dessus', 'help');
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
-    toast(error ? 'Envoi impossible pour le moment. Contactez l\'assistance.' : 'Si ce compte existe, un e-mail vient d\'être envoyé.');
+    if (error) return toast('Envoi impossible pour le moment. Contactez l\'assistance.', 'help');
+    toast('Si ce compte existe, un e-mail vient d\'être envoyé.');
   });
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
-    const { error } = await sb.auth.signInWithPassword(Object.fromEntries(new FormData(f)));
-    if (error) return toast('Identifiants incorrects ou e-mail non confirmé');
+    const { login: who, password } = Object.fromEntries(new FormData(f));
+    let email = who.trim();
+    if (!email.includes('@')) {
+      const res = await sb.rpc('login_email', { p_phone: fullPhone(email, 'Bénin'), p_password: password });
+      if (res.error) return toast(res.error.message, 'help');
+      if (!res.data) return toast('Identifiants incorrects', 'help');
+      email = res.data;
+    }
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) return toast('Identifiants incorrects ou e-mail non confirmé', 'help');
     start();
   });
 }
@@ -215,6 +242,7 @@ function signup() {
   <form><label>Prénom ou pseudo<input name="name" required minlength="2" maxlength="40"></label>
   <label>Date de naissance<input name="birthdate" type="date" required max="${max.toISOString().slice(0, 10)}"></label>
   <label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60"></label>
+  <label>Téléphone (facultatif)<span class="tel"><i id="dial">+229</i><input name="phone" type="tel" inputmode="tel" maxlength="22" autocomplete="tel-national"></span></label>
   <label>Je suis<select name="gender"><option value="femme">Une femme</option><option value="homme">Un homme</option><option value="autre">Autre</option></select></label>
   <label>Je cherche<select name="seeking"><option value="tous">Tout le monde</option><option value="femme">Des femmes</option><option value="homme">Des hommes</option></select></label>
   <label>E-mail<input name="email" type="email" required></label><label>Mot de passe (8 caractères min.)${passwordInput('minlength="8" autocomplete="new-password"')}</label>
@@ -222,13 +250,21 @@ function signup() {
   <button class="btn main">S'inscrire</button></form>`;
   enter('signup');
   on('#back', 'click', landing);
+  on('select[name=country]', 'change', (_, el) => { $('#dial').textContent = DIAL[el.value] || '+…'; });
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
     const { email, password, ...data } = Object.fromEntries(new FormData(f));
-    if (/kisora|assistance|admin/i.test(data.name)) return toast('Ce pseudo est réservé');
+    if (/kisora|assistance|admin/i.test(data.name)) return toast('Ce pseudo est réservé', 'help');
+    const phone = fullPhone(data.phone, data.country);
+    delete data.phone;
+    if (phone) { if (phoneError(phone)) return toast(phoneError(phone), 'help'); data.phone = phone; }
     const res = await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: location.origin } });
-    if (res.error) return toast('Inscription refusée. Vérifiez vos informations.');
-    if (res.data.session) return start();
+    if (res.error) return toast('Inscription refusée. Vérifiez vos informations.', 'help');
+    if (res.data.session) {
+      await start();
+      if (phone && !me?.phone) toast('Ce numéro n\'a pas pu être enregistré. Vérifiez-le dans votre profil.', 'help');
+      return;
+    }
     app.innerHTML = '<h2 class="center">Vérifiez votre boîte e-mail pour confirmer votre compte.</h2>';
   });
 }
@@ -254,7 +290,7 @@ function newPassword() {
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
     const { error } = await sb.auth.updateUser({ password: new FormData(f).get('password') });
-    if (error) return toast('Mot de passe refusé, choisissez-en un autre');
+    if (error) return toast('Mot de passe refusé, choisissez-en un autre', 'help');
     recovering = false; history.replaceState(null, '', '/'); toast('Mot de passe modifié'); start();
   });
 }
@@ -322,6 +358,7 @@ async function reload() {
   const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
   me = data;
   me.invite = (await sb.from('vip_requests').select('status,code').eq('user_id', user.id).maybeSingle()).data || null;
+  me.phone = (await sb.rpc('my_phone')).data || '';
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -367,8 +404,8 @@ const views = {
     on('#where', 'submit', async (e, f) => {
       e.preventDefault();
       const { error } = await sb.from('profiles').update(Object.fromEntries(new FormData(f))).eq('id', me.id);
-      if (error) return toast(error.message);
-      toast('Merci'); views.home();
+      if (error) return toast(error.message, 'help');
+      toast('Profil mis à jour'); views.home();
     });
     const car = $('.car.flow');
     if (!car) return;
@@ -432,7 +469,7 @@ const views = {
         ${soon.length ? `<h4>À découvrir ensuite</h4><div class="soon">${soon.map((x, k) => `<button data-s="${x.id}"><span ${bg(urls[k])}>${urls[k] ? '' : esc(x.name[0])}</span>${esc(x.name)}</button>`).join('')}</div>` : ''}`;
       shell('discover', body, head);
       on('[data-f]', 'click', (_, el) => {
-        if (el.dataset.f === '1' && !city(me.city)) return toast('Ajoutez votre ville dans Profil');
+        if (el.dataset.f === '1' && !city(me.city)) return toast('Ajoutez votre ville dans Profil', 'help');
         cityOnly = el.dataset.f === '1'; next();
       });
       on('#more', 'click', () => { navigator.clipboard.writeText(location.origin); toast('Lien copié'); });
@@ -440,7 +477,7 @@ const views = {
       const act = async (like) => {
         app.querySelectorAll('.rounds button').forEach((x) => (x.disabled = true));
         try {
-          if (await rpc('swipe', { target: p.id, is_like: like })) toast(`C'est un match avec ${p.name} !`);
+          if (await rpc('swipe', { target: p.id, is_like: like })) toast(`C'est un match avec ${p.name} !`, 'heart');
           list = list.filter((x) => x !== p);
         } finally { next(); }
       };
@@ -456,7 +493,7 @@ const views = {
     const list = await rpc('admirers');
     const [urls, bmap] = await Promise.all([Promise.all(list.map((p) => photoUrl(p.photo))), badges(list)]);
     shell('likes', `<h2>Ils vous ont aimé</h2>${list.map((p, i) => `<div class="card item"><span class="av" ${bg(urls[i])}></span><span style="flex:1">${esc(p.name)}${marks(bmap, p.id)}, ${p.age} · ${esc(p.city)}</span><button class="btn sm main" data-like="${p.id}" aria-label="Coup de cœur">${ic('heart')}</button></div>`).join('') || '<p class="mut">Personne pour le moment.</p>'}`);
-    on('[data-like]', 'click', async (_, el) => { await rpc('swipe', { target: el.dataset.like, is_like: true }); toast("C'est un match !"); views.chats(); });
+    on('[data-like]', 'click', async (_, el) => { await rpc('swipe', { target: el.dataset.like, is_like: true }); toast("C'est un match !", 'heart'); views.chats(); });
   },
 
   async chats() {
@@ -495,7 +532,7 @@ const views = {
     on('[data-redeem]', 'click', (_, el) => redeem(el.dataset.redeem));
     on('#discreet', 'change', async (_, el) => {
       const { error } = await sb.from('profiles').update({ discreet: el.checked }).eq('id', me.id);
-      toast(error ? error.message : el.checked ? 'Mode discret activé' : 'Mode discret désactivé');
+      toast(error ? error.message : el.checked ? 'Mode discret activé' : 'Mode discret désactivé', error ? 'help' : 'check');
     });
   },
 
@@ -556,6 +593,7 @@ const views = {
       <label class="box switch"><span>Masquer mon statut en ligne<small>Les membres ne verront pas le point vert</small></span><input type="checkbox" id="hideon" ${me.hide_online ? 'checked' : ''}></label><form id="info"><div class="box">
         <label class="field">Pseudo<input name="name" value="${esc(me.name)}" required minlength="2" maxlength="40"></label>
         <label class="field">Pays${countrySelect(me.country, 'Choisir', '')}</label><label class="field">Ville<input name="city" value="${esc(me.city)}" maxlength="60" placeholder="Votre ville"></label>
+        <label class="field">Téléphone<input name="phone" type="tel" inputmode="tel" maxlength="22" value="${esc(me.phone || '')}" placeholder="Pour vous connecter avec"></label>
         <label class="field">À propos<textarea name="bio" rows="3" maxlength="500" placeholder="Quelques mots sur vous">${esc(me.bio)}</textarea></label>
         <label class="field">Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label class="box switch"><span>Sans prise de tête<small>Visible de ceux qui l'ont aussi activé</small></span><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}></label>
@@ -603,16 +641,16 @@ const views = {
 
     on('#ask', 'click', async (_, el) => {
       const file = $('#selfie').files[0];
-      if (!me.photo) return toast("Ajoutez d'abord une photo de profil");
-      if (!file) return toast('Prenez d’abord votre selfie');
-      el.disabled = true; toast('Envoi en cours…');
+      if (!me.photo) return toast("Ajoutez d'abord une photo de profil", 'help');
+      if (!file) return toast('Prenez d’abord votre selfie', 'help');
+      el.disabled = true; toast('Envoi en cours…', 'clock');
       let blob;
-      try { blob = await shrink(file); } catch { el.disabled = false; return toast('Image illisible'); }
+      try { blob = await shrink(file); } catch { el.disabled = false; return toast('Image illisible', 'help'); }
       const path = `${me.id}/${crypto.randomUUID()}.jpg`;
-      const up = await sb.storage.from('certif').upload(path, blob, { contentType: 'image/jpeg' });
-      if (up.error) { el.disabled = false; return toast(up.error.message); }
+      const up = await sb.storage.from('certif').upload(path, blob, { contentType: blob.type });
+      if (up.error) { el.disabled = false; return toast(up.error.message, 'help'); }
       const { error } = await sb.rpc('request_certif', { path });
-      if (error) { await sb.storage.from('certif').remove([path]); el.disabled = false; return toast(error.message); }
+      if (error) { await sb.storage.from('certif').remove([path]); el.disabled = false; return toast(error.message, 'help'); }
       await loadContent(); await views.account();
       popup('Demande reçue', certMsg());
     });
@@ -650,47 +688,51 @@ const views = {
       d.link = d.link.trim() || null; d.ends_on = d.ends_on || null;
       if (file && file.size) {
         let blob;
-        try { blob = await shrink(file); } catch { btn.disabled = false; return toast('Image illisible'); }
+        try { blob = await shrink(file); } catch { btn.disabled = false; return toast('Image illisible', 'help'); }
         const path = `${crypto.randomUUID()}.jpg`;
         const up = await sb.storage.from('site').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
-        if (up.error) { btn.disabled = false; return toast(up.error.message); }
+        if (up.error) { btn.disabled = false; return toast(up.error.message, 'help'); }
         d.image = sb.storage.from('site').getPublicUrl(path).data.publicUrl;
       }
       const { error } = await sb.from('annonces').insert(d);
-      if (error) { btn.disabled = false; return toast(error.message); }
+      if (error) { btn.disabled = false; return toast(error.message, 'help'); }
       toast('Annonce publiée'); views.account();
     });
     on('[data-toggle]', 'click', async (_, el) => {
       const a = list.find((x) => String(x.id) === el.dataset.toggle);
       const { error } = await sb.from('annonces').update({ active: !a.active }).eq('id', a.id);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       views.account();
     });
     on('[data-del]', 'click', async (_, el) => {
       if (!confirm('Supprimer cette annonce ?')) return;
       const { error } = await sb.from('annonces').delete().eq('id', el.dataset.del);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       views.account();
     });
     on('[data-t]', 'click', (_, el) => { if (el.dataset.t === 'help') return views.help(); accTab = el.dataset.t; views.account(); });
     on('#out', 'click', async () => { if (pushOk()) await disablePush(); localStorage.removeItem('kisora-push'); clearInterval(pinger); document.body.classList.remove('owner'); await sb.auth.signOut(); me = null; accTab = 'me'; landing(); });
     on('#file', 'change', async (_, el) => {
       if (!el.files[0]) return;
-      toast('Envoi en cours…');
+      toast('Envoi en cours…', 'clock');
       let blob;
-      try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible'); }
+      try { blob = await shrink(el.files[0]); } catch { return toast('Image illisible', 'help'); }
       const path = `${me.id}/${crypto.randomUUID()}`;
-      const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
-      if (up.error) return toast(up.error.message);
+      const up = await sb.storage.from('photos').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
+      if (up.error) return toast(up.error.message, 'help');
       const { error } = await sb.from('profiles').update({ photo: path }).eq('id', me.id);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       views.account();
     });
     on('#info', 'submit', async (e, f) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f)); d.casual = 'casual' in d; d.country = d.country || null;
+      const phone = fullPhone(d.phone, d.country || 'Bénin');
+      delete d.phone;
+      if (phone && phoneError(phone)) return toast(phoneError(phone), 'help');
+      if (phone !== (me.phone || '')) { await rpc('set_phone', { p: phone }); me.phone = phone; }
       const { error } = await sb.from('profiles').update(d).eq('id', me.id);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       toast('Profil enregistré'); views.account();
     });
     on('#inv', 'click', async () => { await rpc('create_invite'); views.account(); });
@@ -711,7 +753,7 @@ const views = {
       const d = Object.fromEntries(new FormData(f)); d.city = d.city.trim(); d.title = d.title.trim(); d.body = d.body.trim();
       if (!confirm('Envoyer ce message aux membres ?')) return;
       const { error } = await sb.from('broadcasts').insert(d);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       toast('Message envoyé'); views.account();
     });
     on('[data-uncast]', 'click', async (_, el) => {
@@ -721,7 +763,7 @@ const views = {
     on('#push', 'click', async () => { if (pushOn()) await disablePush(); else await enablePush(); views.account(); });
     on('#hideon', 'change', async (_, el) => {
       const { error } = await sb.from('profiles').update({ hide_online: el.checked }).eq('id', me.id);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       me.hide_online = el.checked; toast(el.checked ? 'Statut masqué' : 'Statut visible');
     });
     const search = async (q) => {
@@ -745,19 +787,19 @@ const views = {
     });
     on('[data-img]', 'change', async (_, el) => {
       if (!el.files[0]) return;
-      toast('Envoi en cours…');
+      toast('Envoi en cours…', 'clock');
       const isLogo = el.dataset.img === 'logo';
       let blob;
-      try { blob = await (isLogo ? trimLogo : shrink)(el.files[0]); } catch { return toast('Image illisible'); }
-      const path = `${crypto.randomUUID()}.${isLogo ? 'png' : 'jpg'}`;
+      try { blob = await (isLogo ? trimLogo(el.files[0]) : shrink(el.files[0], 1600)); } catch { return toast('Image illisible', 'help'); }
+      const path = `${crypto.randomUUID()}.${blob.type.split('/')[1].replace('jpeg', 'jpg')}`;
       const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
-      if (up.error) return toast(up.error.message);
+      if (up.error) return toast(up.error.message, 'help');
       await saveContent([{ key: el.dataset.img, value: sb.storage.from('site').getPublicUrl(path).data.publicUrl }]);
       toast('Photo remplacée'); views.account();
     });
     on('[data-reset]', 'click', async (_, el) => {
       const { error } = await sb.from('site_content').delete().eq('key', el.dataset.reset);
-      if (error) return toast(error.message);
+      if (error) return toast(error.message, 'help');
       await loadContent(); views.account();
     });
     on('[data-r]', 'click', async (_, el) => { await rpc('admin_resolve', { report: Number(el.dataset.r), ban: el.dataset.ban === '1' }); views.account(); });
@@ -804,12 +846,12 @@ async function membersView() {
   const online = (l) => l.filter((m) => m.online).length;
   shell('members', `<div class="acc members"><h2>Membres</h2>${kpis(all)}<div class="mcols"><section>
     <div class="chips">${[['all', 'Tous'], ['on', 'En ligne'], ['new', 'Nouveaux'], ['vip', 'VIP']].map(([k, l]) => `<button data-f="${k}" class="${memFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <input id="msearch" type="search" placeholder="Chercher un pseudo, un e-mail, une ville" value="${esc(memQuery)}"><div id="mlist"></div></section><section id="mdetail"></section></div></div>`, '<span></span>');
+    <input id="msearch" type="search" placeholder="Pseudo, e-mail, numéro ou ville" value="${esc(memQuery)}"><div id="mlist"></div></section><section id="mdetail"></section></div></div>`, '<span></span>');
   const row = (m) => `<button class="mrow" data-m="${m.id}"><span class="mav ${m.online ? 'live' : ''}">${esc(m.name[0])}</span><span><b>${esc(m.name)}${m.certified ? certBadge : ''}${m.vip ? vipBadge : ''}${m.banned ? ' (banni)' : ''}</b><small>${GENDERS[m.gender] || ''} · ${age(m.birthdate)} ans · ${m.online ? 'en ligne' : ago(m.last_seen)}</small></span>${ic('right')}</button>`;
   const draw = () => {
     const q = memQuery.trim().toLowerCase();
     const list = all.filter((m) => (memFilter === 'on' ? m.online : memFilter === 'new' ? isNew(m) : memFilter === 'vip' ? m.vip : true)
-      && (!q || `${m.name} ${m.email} ${m.city} ${m.country || ''}`.toLowerCase().includes(q)));
+      && (!q || `${m.name} ${m.email} ${m.phone || ''} ${m.city} ${m.country || ''}`.toLowerCase().includes(q)));
     $('#mlist').innerHTML = groupBy(list, 'country', 'Pays non renseigné').map((c) => `<div class="country"><span>${esc(c.label)}</span><small>${c.list.length} membre(s) · ${online(c.list)} en ligne</small></div>
       ${groupBy(c.list, 'city', 'Ville non renseignée').map((v) => `<div class="city"><span>${ic('pin')} ${esc(v.label)}</span><small>${v.list.length} · ${online(v.list)} en ligne</small></div>${v.list.map(row).join('')}`).join('')}`).join('') || '<p class="mut">Aucun membre.</p>';
     on('[data-m]', 'click', (_, el) => open(el.dataset.m));
@@ -822,7 +864,7 @@ async function membersView() {
     if (memOpen !== id || !box.isConnected) return;
     const line = (k, v) => `<dt>${k}</dt><dd>${esc(v || 'Non renseigné')}</dd>`;
     box.innerHTML = `<div class="box card-m"><div class="mhead"><span class="mav big ${m.online ? 'live' : ''}" ${bg(url)}>${url ? '' : esc(m.name[0])}</span><span><b>${esc(m.name)}</b><small>${m.online ? 'en ligne' : ago(m.last_seen)}</small></span><button class="btn sm" id="mclose" aria-label="Fermer">${ic('x')}</button></div>
-      <dl>${line('Pays', m.country)}${line('Ville', m.city)}${line('Naissance', new Date(m.birthdate).toLocaleDateString('fr-FR'))}${line('Âge', `${age(m.birthdate)} ans`)}${line('Genre', GENDERS[m.gender])}${line('Recherche', GENDERS[m.seeking])}${line('E-mail', m.email)}${line('Inscription', new Date(m.created_at).toLocaleDateString('fr-FR'))}</dl>
+      <dl>${line('Pays', m.country)}${line('Ville', m.city)}${line('Naissance', new Date(m.birthdate).toLocaleDateString('fr-FR'))}${line('Âge', `${age(m.birthdate)} ans`)}${line('Genre', GENDERS[m.gender])}${line('Recherche', GENDERS[m.seeking])}${line('E-mail', m.email)}${line('Téléphone', m.phone)}${line('Inscription', new Date(m.created_at).toLocaleDateString('fr-FR'))}</dl>
       ${m.banned ? '<p class="mut">Compte banni.</p>' : `<button class="btn main" id="minvite">${ic('crown')} ${m.vip ? 'Prolonger le VIP' : 'Inviter au VIP'}</button><button class="btn" id="mwrite">${ic('message')} Écrire</button><button class="btn" id="mcert">${ic('badge')} ${m.certified ? 'Retirer la certification' : 'Certifier'}</button>`}</div>`;
     on('#mclose', 'click', () => { memOpen = null; box.innerHTML = ''; });
     on('#mwrite', 'click', () => chat(m.id, m.name));
