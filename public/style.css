@@ -37,8 +37,12 @@ label.check{display:flex;gap:10px;align-items:center}label.check input{width:aut
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:4px;background:#221233ee;border:1px solid var(--line);border-radius:99px;padding:6px;backdrop-filter:blur(10px)}
 nav button{background:none;border:0;color:var(--mut);font:600 .75rem Manrope,sans-serif;padding:8px 12px;border-radius:99px;cursor:pointer}
 nav button.on{background:var(--g);color:#1b0712}
-#toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:#fff;color:#1b0712;font-weight:600;border-radius:14px;padding:12px 18px;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;z-index:9}
-#toast.show{opacity:1}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translate(-50%,8px);display:flex;align-items:center;gap:8px;width:max-content;max-width:86vw;background:rgba(34,18,51,.88);border:1px solid var(--line);color:#f3e9fa;font-size:.8rem;font-weight:500;line-height:1.35;border-radius:18px;padding:8px 14px;box-shadow:0 6px 20px #0005;backdrop-filter:blur(10px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s,transform .35s,visibility .35s;z-index:30}
+#toast svg{flex:none;width:15px;height:15px;color:#5ee6a0}
+#toast.help svg{color:#ffb266}#toast.clock svg{color:#c9b6dd}#toast.heart svg{color:#ff5c93}
+#toast.show{opacity:1;visibility:visible;transform:translate(-50%,0)}
+@media(min-width:1000px) and (hover:hover) and (pointer:fine){#toast{bottom:24px}}
+.tel{display:flex;gap:8px;align-items:center}.tel i{font-style:normal;opacity:.75;white-space:nowrap}.tel input{flex:1;min-width:0}
 @keyframes in{from{opacity:0;transform:translateY(14px) scale(.98)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
