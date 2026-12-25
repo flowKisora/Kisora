@@ -31,9 +31,7 @@ const bg = (url) => (url ? `style="background-image:url('${esc(url)}')"` : '');
 const certBadge = `<span class="cert" title="Profil certifié">${ic('badge')}</span>`;
 const vipBadge = `<span class="vipb" title="Membre VIP">${ic('crown')}</span>`;
 const CERT_MSG = 'Votre demande de certification a bien été reçue. Elle sera prise en compte après paiement. Le numéro de paiement vous sera communiqué par l\'équipe KISORA.';
-const VIP_MSG = 'Votre demande d\'invitation au VIP Club a bien été reçue. Votre code vous sera remis après paiement. Le numéro de paiement vous sera communiqué par l\'équipe KISORA.';
 const certMsg = () => esc(content.certif_msg || CERT_MSG);
-const vipMsg = () => esc(content.vip_msg || VIP_MSG);
 const isVip = () => Boolean(me.vip_until && new Date(me.vip_until) > new Date());
 // Badges des membres affichés (aucun tant que le script SQL n'est pas exécuté)
 async function badges(list) {
@@ -41,7 +39,45 @@ async function badges(list) {
   const { data } = await sb.rpc('badges', { ids: list.map((p) => p.id) });
   return new Map((data || []).map((b) => [b.id, b]));
 }
-const marks = (map, id) => (map?.get(id)?.certified ? certBadge : '') + (map?.get(id)?.vip ? vipBadge : '');
+const marks = (map, id) => (map?.get(id)?.certified ? certBadge : '') + (map?.get(id)?.vip ? vipBadge : '') + (map?.get(id)?.online ? '<span class="dot" title="En ligne"></span>' : '');
+// Le VIP Club n'apparaît qu'aux membres VIP ou invités
+const vipVisible = () => isVip() || Boolean(me.invite);
+const COUNTRIES = ['Bénin', 'Togo', "Côte d'Ivoire", 'Sénégal', 'Burkina Faso', 'Niger', 'Mali', 'Nigeria', 'Ghana', 'Cameroun', 'Gabon', 'France', 'Autre'];
+const countrySelect = (value, first = 'Choisir', required = 'required') => `<select name="country" ${required}><option value="">${first}</option>${COUNTRIES.map((c) => `<option ${c === value ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+// Appel sans message d'erreur, pour les éléments facultatifs
+const soft = async (fn, args) => (await sb.rpc(fn, args)).data || [];
+
+/* ---------- Présence et notifications ---------- */
+const VAPID_PUBLIC = 'BJs1qJt5JdOw3hUb9LDrfpQGdsp7THJTxJaIf9tOwsrKbBLJAuBz3k4-keORiSZt6kJjc5TkqRqqdx-rKXCLauA';
+let pinger;
+const ping = () => { if (me && document.visibilityState === 'visible') sb.rpc('ping').then(() => {}); };
+function startPing() { clearInterval(pinger); ping(); pinger = setInterval(ping, 60000); }
+document.addEventListener('visibilitychange', ping);
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushOn = () => pushOk() && Notification.permission === 'granted' && localStorage.getItem('kisora-push') !== 'non';
+const keyBytes = (k) => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function subscribePush() {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC) });
+  const { error } = await sb.rpc('save_push', { sub: sub.endpoint });
+  if (error) throw error;
+}
+async function enablePush() {
+  try {
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications refusées. Autorisez-les dans les réglages du téléphone.');
+    localStorage.removeItem('kisora-push');
+    await subscribePush();
+    toast('Notifications activées');
+  } catch { toast('Impossible d\'activer les notifications sur cet appareil'); }
+}
+async function disablePush() {
+  localStorage.setItem('kisora-push', 'non');
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub) { await sb.rpc('drop_push', { sub: sub.endpoint }); await sub.unsubscribe(); }
+  } catch { /* rien à retirer */ }
+}
 // Champ mot de passe avec l'œil pour vérifier la saisie
 const passwordInput = (attrs) => `<span class="pw"><input name="password" type="password" required ${attrs}><button type="button" class="eye" aria-label="Afficher le mot de passe">${ic('eye')}</button></span>`;
 app.addEventListener('click', (e) => {
@@ -178,6 +214,7 @@ function signup() {
   app.innerHTML = `${backBar()}<h2 class="center">Créer mon compte</h2>
   <form><label>Prénom ou pseudo<input name="name" required minlength="2" maxlength="40"></label>
   <label>Date de naissance<input name="birthdate" type="date" required max="${max.toISOString().slice(0, 10)}"></label>
+  <label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60"></label>
   <label>Je suis<select name="gender"><option value="femme">Une femme</option><option value="homme">Un homme</option><option value="autre">Autre</option></select></label>
   <label>Je cherche<select name="seeking"><option value="tous">Tout le monde</option><option value="femme">Des femmes</option><option value="homme">Des hommes</option></select></label>
   <label>E-mail<input name="email" type="email" required></label><label>Mot de passe (8 caractères min.)${passwordInput('minlength="8" autocomplete="new-password"')}</label>
@@ -196,7 +233,7 @@ function signup() {
   });
 }
 
-const SUBJECTS = [['compte', 'Accès à mon compte'], ['paiement', 'Paiement, VIP ou certification'], ['signalement', 'Signaler un problème'], ['autre', 'Autre']];
+const SUBJECTS = [['compte', 'Accès à mon compte'], ['paiement', 'Paiement'], ['signalement', 'Signaler un problème'], ['autre', 'Autre']];
 const subjectSelect = () => `<label>Sujet<select name="subject">${SUBJECTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`;
 function guestHelp() {
   app.innerHTML = `${backBar()}<h2 class="center">Assistance</h2>
@@ -225,16 +262,26 @@ function newPassword() {
 /* ---------- Espace membre ---------- */
 const TABS = [['home', 'Accueil', 'house'], ['discover', 'Découvrir', 'flame'], ['likes', 'Admirateurs', 'heart'], ['chats', 'Messages', 'message'], ['vip', 'VIP', 'crown'], ['offers', 'Offres', 'gem'], ['account', 'Profil', 'user']];
 // Le compte de gestion n'est pas un membre : pas de Découvrir, Admirateurs, VIP ni Offres
-const OWNER_TABS = [TABS[0], TABS[3], ['help', 'Assistance', 'help'], TABS[6]];
+const OWNER_TABS = [TABS[0], ['members', 'Membres', 'user'], TABS[3], ['help', 'Assistance', 'help'], ['account', 'Profil', 'pencil']];
+// Menu latéral du compte de gestion (PC)
+const SIDE = [['Pilotage', [['home', 'Tableau de bord', 'house'], ['members', 'Membres', 'user']]],
+  ['À traiter', [['help', 'Assistance', 'help'], ['certif', 'Certifications', 'badge'], ['reports', 'Signalements', 'flag'], ['chats', 'Messages', 'message']]],
+  ['Communication', [['cast', 'Diffusion', 'megaphone'], ['ads', 'Annonces', 'sparkles'], ['vipadm', 'VIP Club', 'crown']]],
+  ['Réglages', [['admin', 'Apparence du site', 'pencil'], ['team', 'Équipe', 'shield'], ['me', 'Mon profil', 'logout']]]];
+const TITLES = Object.fromEntries(SIDE.flatMap(([, l]) => l.map(([id, label]) => [id, label])));
+function go(section) {
+  if (['home', 'members', 'help', 'chats'].includes(section)) return views[section]();
+  accTab = section; return views.account();
+}
 /* Transitions entre rubriques : un effet visuel seulement, le chargement ne change pas */
 let shown = '';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const contentOf = () => app.querySelectorAll(':scope > :not(nav):not(.brand):not(.top):not(.bgfade)');
+const contentOf = () => app.querySelectorAll(':scope > :not(nav):not(aside):not(.brand):not(.top):not(.bgfade)');
 // Dès le toucher : le bouton choisi s'allume et l'ancienne page s'estompe
 app.addEventListener('click', (e) => {
-  const b = e.target.closest('nav [data-tab], .seg [data-t], [data-go]');
+  const b = e.target.closest('nav [data-tab], .seg [data-t], [data-go], [data-side]');
   if (!b || !me || b.classList.contains('on')) return;
-  if (b.matches('[data-tab], [data-t]')) [...b.parentElement.children].forEach((x) => x.classList.toggle('on', x === b));
+  if (b.matches('[data-tab], [data-t], [data-side]')) [...b.parentElement.children].forEach((x) => x.classList.toggle('on', x === b));
   if (calm.matches) return;
   contentOf().forEach((el) => {
     const dim = el.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
@@ -242,8 +289,8 @@ app.addEventListener('click', (e) => {
   });
 }, true);
 // La nouvelle page arrive en glissant : de la droite si on avance dans le menu, de la gauche si on revient
-const ORDER = ['landing', 'login', 'signup', 'guest', 'home', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
-  'account-me', 'account-admin', 'account-ads', 'account-vipadm', 'account-certif', 'account-team'];
+const ORDER = ['landing', 'login', 'signup', 'guest', 'home', 'members', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
+  'account-me', 'account-admin', 'account-ads', 'account-vipadm', 'account-certif', 'account-reports', 'account-cast', 'account-team'];
 function enter(key) {
   if (key === shown) return; // pas d'effet quand la même page se rafraîchit
   const rank = (k) => ORDER.indexOf(k.startsWith('chat:') ? 'chat' : k);
@@ -260,16 +307,21 @@ function enter(key) {
 
 function shell(tab, html, head, key) {
   clearInterval(timer);
-  const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => !free || id !== 'offers');
+  const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => (!free || id !== 'offers') && (id !== 'vip' || vipVisible()));
+  const current = tab === 'account' ? accTab : tab;
+  const side = me.is_owner ? `<aside class="side">${logo()}${SIDE.map(([group, items]) => `<h6>${group}</h6>${items.map(([id, label, i]) => `<button data-side="${id}" class="${id === current ? 'on' : ''}">${ic(i)} ${label}</button>`).join('')}`).join('')}</aside>` : '';
   app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
-  <nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
-  on('[data-tab]', 'click', (_, el) => views[el.dataset.tab]());
+  ${side}<nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === (me.is_owner && tab === 'account' && accTab !== 'me' ? 'home' : tab) ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
+  document.body.classList.toggle('owner', me.is_owner === true);
+  on('[data-tab]', 'click', (_, el) => { if (el.dataset.tab === 'account' && me.is_owner) accTab = 'me'; views[el.dataset.tab](); });
+  on('[data-side]', 'click', (_, el) => go(el.dataset.side));
   enter(key || (tab === 'account' ? `account-${accTab}` : tab));
 }
 async function reload() {
   const { data: { user } } = await sb.auth.getUser();
   const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
   me = data;
+  me.invite = (await sb.from('vip_requests').select('status,code').eq('user_id', user.id).maybeSingle()).data || null;
 }
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -284,23 +336,40 @@ async function annonces() {
 const views = {
   async home() {
     if (me.is_owner) return ownerHome();
-    const [all, admirers, convs, mine] = await Promise.all([
+    await reload();
+    const [all, admirers, convs, mine, fresh, casts] = await Promise.all([
       annonces(),
       tier() === 'premium' || tier() === 'ultra' ? rpc('admirers') : [],
       rpc('conversations'),
       photoUrl(me.photo),
+      soft('new_members'),
+      soft('my_broadcasts'),
     ]);
+    const freshUrls = await Promise.all(fresh.map((p) => photoUrl(p.photo)));
+    const extras = `${me.invite && !isVip() ? `<button class="box notice gold" data-go="vip">${ic('crown')}<span><b>Vous êtes invité au VIP Club</b><small>Touchez pour activer votre accès</small></span></button>` : ''}
+      ${casts.map((c) => `<div class="box notice">${ic('megaphone')}<span><b>${esc(c.title)}</b><small class="pre">${esc(c.body)}</small></span></div>`).join('')}
+      ${pushOk() && installed() && Notification.permission === 'default' ? `<button class="box notice" id="pushask">${ic('zap')}<span><b>Activer les notifications</b><small>Soyez prévenu d'un message ou d'un coup de cœur</small></span></button>` : ''}
+      ${me.country === null ? `<form id="where" class="box notice col"><b>Complétez votre profil</b><label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60" value="${esc(me.city)}"></label><button class="btn main">Enregistrer</button></form>` : ''}
+      ${fresh.length ? `<h3>Nouveaux sur KISORA</h3><div class="fresh">${fresh.map((p, i) => `<button data-go="discover"><span ${bg(freshUrls[i])}>${freshUrls[i] ? '' : esc(p.name[0])}</span><small>${esc(p.name)}, ${p.age}</small></button>`).join('')}</div>` : ''}`;
     const ads = all.filter((a) => a.kind === 'ad' && live(a)).slice(0, 3);
     const news = all.filter((a) => a.kind === 'news' && live(a)).slice(0, 5);
     const hour = new Date().getHours();
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${ic(icon)}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'}</small><b>${esc(me.name)}</b></span>${free ? '' : `<em>${ic('zap')} ${me.tokens}</em>`}</header>
-      <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${stat('vip', 'crown', isVip() ? 'Actif' : 'Entrer', 'VIP Club')}</div>
+      <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : stat('discover', 'userPlus', fresh.length, 'Nouveaux')}</div>
+      <div class="extras">${extras}</div>
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? `<span><button data-step="-1" aria-label="Publicité précédente">${ic('left')}</button><button data-step="1" aria-label="Publicité suivante">${ic('right')}</button></span>` : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">${ic('flame')} Découvrir des profils</button><button class="btn full aid" data-go="help">${ic('help')} Assistance</button>
       <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>${ic('megaphone')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || `<div class="newsline"><span>${ic('shield')}</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N'envoyez jamais d'argent.</small></div></div>`}</div></div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => views[el.dataset.go]());
+    on('#pushask', 'click', async () => { await enablePush(); views.home(); });
+    on('#where', 'submit', async (e, f) => {
+      e.preventDefault();
+      const { error } = await sb.from('profiles').update(Object.fromEntries(new FormData(f))).eq('id', me.id);
+      if (error) return toast(error.message);
+      toast('Merci'); views.home();
+    });
     const car = $('.car.flow');
     if (!car) return;
     const half = () => car.firstElementChild.offsetWidth / 2;
@@ -412,29 +481,25 @@ const views = {
   async vip() {
     if (me.is_owner) { accTab = 'vipadm'; return views.account(); }
     await reload();
-    const [req, events] = await Promise.all([
-      sb.from('vip_requests').select('status,code').eq('user_id', me.id).maybeSingle().then((r) => r.data),
-      isVip() ? annonces().then((l) => l.filter((a) => a.kind === 'vip' && live(a))) : [],
-    ]);
+    if (!vipVisible()) return views.home();
+    const events = isVip() ? (await annonces()).filter((a) => a.kind === 'vip' && live(a)) : [];
     const perks = [['crown', 'Badge VIP doré'], ['flame', 'Profil mis en avant dans Découvrir'], ['message', '10 messages par jour sans match, et vos messages en tête'], ['help', 'Assistance prioritaire'], ['eyeOff', 'Mode discret'], ['sparkles', 'Soirées et événements réservés']];
-    const request = req?.status === 'pending' ? `<div class="box certbox"><b>${ic('clock')} Demande en attente</b><p class="pre">${vipMsg()}</p></div>`
-      : req?.status === 'approved' ? `<div class="box certbox"><b>Votre code : ${esc(req.code)}</b><p>Votre paiement est validé.</p><button class="btn main" data-redeem="${esc(req.code)}">Activer mon VIP (1 mois)</button></div>`
-      : `${req ? '<p>Votre précédente demande a été refusée.</p>' : ''}<button class="btn main full" id="ask">${ic('mail')} ${isVip() ? 'Demander un nouveau code (prolonger)' : 'Demander une invitation (payante)'}</button>`;
+    const request = me.invite ? `<div class="box certbox"><b>${ic('crown')} Votre invitation</b><p>Code personnel : ${esc(me.invite.code)}</p><button class="btn main" data-redeem="${esc(me.invite.code)}">${isVip() ? 'Prolonger d\'un mois' : 'Activer mon VIP (1 mois)'}</button></div>` : '';
     shell('vip', `<div class="acc vipclub"><div class="viphead">${ic('crown')}<h2>VIP Club</h2><p>${isVip() ? `Membre VIP jusqu'au ${new Date(me.vip_until).toLocaleDateString('fr-FR')}` : 'Sur invitation uniquement · 1 mois'}</p></div>
       <div class="box">${perks.map(([i, t]) => `<div class="perk">${ic(i)}<span>${t}</span></div>`).join('')}</div>
       ${isVip() ? `<label class="box switch"><span>Mode discret<small>Visible seulement des personnes que vous avez aimées</small></span><input type="checkbox" id="discreet" ${me.discreet ? 'checked' : ''}></label>
         <h3>Événements VIP</h3><div class="box">${events.map((a) => `<div class="newsline"><span>${ic('sparkles')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small>${safeLink(a.link) ? `<a href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer">En savoir plus</a>` : ''}</div></div>`).join('') || '<p class="mut">Aucun événement annoncé pour le moment.</p>'}</div>`
-        : `<form id="code"><div class="box"><label class="field">J'ai un code d'invitation<input name="c" required placeholder="KIS-XXXXXXXX" autocapitalize="characters"></label></div><button class="btn main">Entrer au VIP Club</button></form>`}
+        : ''}
       ${request}</div>`, '<span></span>');
     const redeem = async (c) => { await rpc('redeem_vip', { c }); await reload(); toast('Bienvenue au VIP Club'); views.vip(); };
-    on('#code', 'submit', (e, f) => { e.preventDefault(); redeem(f.c.value); });
     on('[data-redeem]', 'click', (_, el) => redeem(el.dataset.redeem));
-    on('#ask', 'click', async () => { await rpc('request_vip'); await loadContent(); await views.vip(); popup('Demande reçue', vipMsg()); });
     on('#discreet', 'change', async (_, el) => {
       const { error } = await sb.from('profiles').update({ discreet: el.checked }).eq('id', me.id);
       toast(error ? error.message : el.checked ? 'Mode discret activé' : 'Mode discret désactivé');
     });
   },
+
+  members: () => membersView(),
 
   async help() {
     const list = await rpc('help_list');
@@ -458,10 +523,10 @@ const views = {
     await reload();
     const url = await photoUrl(me.photo);
     const reports = me.is_admin ? await rpc('admin_reports') : [];
-    if (['admin', 'ads', 'certif', 'vipadm'].includes(accTab) && !me.is_admin) accTab = 'me';
+    if (['admin', 'ads', 'certif', 'vipadm', 'reports', 'cast'].includes(accTab) && !me.is_admin) accTab = 'me';
     if (accTab === 'team' && !me.is_owner) accTab = 'me';
     const hasCert = me.certified !== undefined;
-    const tabs = [['me', 'Profil'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces'], ['vipadm', 'VIP']] : []), ...(me.is_admin && hasCert ? [['certif', 'Certif.']] : []), ...(me.is_owner ? [['team', 'Équipe']] : []), ...(me.is_owner ? [] : [['help', 'Assistance']])];
+    const tabs = [['me', 'Profil'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces'], ['vipadm', 'VIP'], ['cast', 'Diffusion'], ['reports', 'Signal.']] : []), ...(me.is_admin && hasCert ? [['certif', 'Certif.']] : []), ...(me.is_owner ? [['team', 'Équipe']] : []), ...(me.is_owner ? [] : [['help', 'Assistance']])];
     // Certification : ma demande, la liste à traiter, l'équipe
     const myReq = hasCert && !me.is_owner && accTab === 'me' && !me.certified ? (await sb.from('certif_requests').select('status,gesture').eq('user_id', me.id).maybeSingle()).data : null;
     const gesture = hasCert && !me.is_owner && accTab === 'me' && !me.certified && myReq?.status !== 'pending' ? await rpc('certif_gesture') : '';
@@ -469,7 +534,7 @@ const views = {
     const reqPhotos = await Promise.all(requests.map((r) => photoUrl(r.photo)));
     const reqSelfies = await Promise.all(requests.map(async (r) => (r.selfie ? (await sb.storage.from('certif').createSignedUrl(r.selfie, 3600)).data?.signedUrl || '' : '')));
     const team = accTab === 'team' ? await rpc('owner_members', { q: '' }) : [];
-    const vips = accTab === 'vipadm' ? await rpc('admin_vips') : [];
+    const sent = accTab === 'cast' ? (await sb.from('broadcasts').select('*').order('id', { ascending: false })).data || [] : [];
     const codes = accTab === 'vipadm' ? (await sb.from('invites').select('code,used_at,for_user').order('created_at', { ascending: false })).data || [] : [];
     const person = (m) => `<div class="code"><span><b>${esc(m.name)}</b><small>${m.age} ans${m.city ? ` · ${esc(m.city)}` : ''}${m.is_admin ? ' · Admin adjoint' : ''}</small></span><button class="btn sm ${m.is_admin ? '' : 'main'}" data-adm="${m.id}" data-make="${m.is_admin ? 0 : 1}" data-name="${esc(m.name)}">${m.is_admin ? 'Retirer' : 'Nommer admin'}</button></div>`;
     const certBox = () => {
@@ -487,20 +552,25 @@ const views = {
     const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
 
     const panels = {
-      me: () => me.is_owner ? `<div class="box certbox"><b>${ic('shield')} Compte de gestion</b><p class="mut">Ce compte administre KISORA. Il n'apparaît pas parmi les membres, et vos messages sont signés « Assistance KISORA ».</p></div>` : `${certBox()}<h3>Mes informations</h3><form id="info"><div class="box">
+      me: () => me.is_owner ? `<div class="box certbox"><b>${ic('shield')} Compte de gestion</b><p class="mut">Ce compte administre KISORA. Il n'apparaît pas parmi les membres, et vos messages sont signés « Assistance KISORA ».</p></div><div class="box certbox"><b>${ic('zap')} Notifications ${pushOn() ? 'activées' : 'désactivées'}</b>${pushOk() ? `<button type="button" class="btn ${pushOn() ? '' : 'main'}" id="push">${pushOn() ? 'Désactiver' : 'Activer les notifications'}</button>` : ''}</div>` : `${certBox()}<h3>Mes informations</h3><div class="box certbox">${!pushOk() ? `<b>${ic('zap')} Notifications</b><small>Sur iPhone, installez d'abord l'application (iOS 16.4 ou plus).</small>` : `<b>${ic('zap')} Notifications ${pushOn() ? 'activées' : 'désactivées'}</b><button type="button" class="btn ${pushOn() ? '' : 'main'}" id="push">${pushOn() ? 'Désactiver' : 'Activer les notifications'}</button>`}</div>
+      <label class="box switch"><span>Masquer mon statut en ligne<small>Les membres ne verront pas le point vert</small></span><input type="checkbox" id="hideon" ${me.hide_online ? 'checked' : ''}></label><form id="info"><div class="box">
         <label class="field">Pseudo<input name="name" value="${esc(me.name)}" required minlength="2" maxlength="40"></label>
-        <label class="field">Ville<input name="city" value="${esc(me.city)}" maxlength="60" placeholder="Votre ville"></label>
+        <label class="field">Pays${countrySelect(me.country, 'Choisir', '')}</label><label class="field">Ville<input name="city" value="${esc(me.city)}" maxlength="60" placeholder="Votre ville"></label>
         <label class="field">À propos<textarea name="bio" rows="3" maxlength="500" placeholder="Quelques mots sur vous">${esc(me.bio)}</textarea></label>
         <label class="field">Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label class="box switch"><span>Sans prise de tête<small>Visible de ceux qui l'ont aussi activé</small></span><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}></label>
         <button class="btn main">Enregistrer</button></form>`,
-      vipadm: () => `<div class="cols"><section><h3>Message de paiement VIP</h3><form id="vmsg"><div class="box">
-        <label class="field">Envoyé à chaque membre qui demande une invitation (montant et numéro). Le VIP dure 1 mois.<textarea name="msg" rows="5" maxlength="500" required>${esc(content.vip_msg || VIP_MSG)}</textarea></label></div>
-        <button class="btn main">Enregistrer le message</button></form>
-        <h3>Codes VIP</h3><div class="box">${codes.slice(0, 15).map((c) => `<div class="code"><span><b>${esc(c.code)}</b><small class="${c.used_at ? '' : 'ok'}">${c.used_at ? 'Utilisé' : c.for_user ? 'Réservé à un membre' : 'Disponible'}</small></span>${c.used_at || c.for_user ? '' : `<button class="btn sm" data-copy="${esc(c.code)}">Copier</button>`}</div>`).join('') || '<p class="mut">Aucun code.</p>'}</div>
-        <button class="btn main full" id="inv">Créer un code VIP</button></section>
-        <section><h3>Demandes en attente (${vips.length})</h3>${vips.map((r, i) => `<div class="box req"><b>${esc(r.name)}, ${r.age}</b><small>${r.city ? `${esc(r.city)} · ` : ''}Demande du ${new Date(r.at).toLocaleDateString('fr-FR')}</small>
-        <button class="btn sm main" data-vip="${i}" data-ok="1">Paiement reçu : envoyer le code</button> <button class="btn sm" data-vip="${i}" data-ok="0">Refuser</button></div>`).join('') || '<p class="mut">Aucune demande.</p>'}</section></div>`,
+      vipadm: () => `<div class="cols"><section><h3>Inviter un membre</h3><form id="vfind"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="vlist"></div>
+        <p class="mut">Le VIP Club est invisible pour les autres membres. Pour le proposer (prix, numéro de paiement), utilisez la Diffusion.</p></section>
+        <section><h3>Invitations envoyées</h3><div class="box">${codes.slice(0, 20).map((c) => `<div class="code"><span><b>${esc(c.code)}</b><small class="${c.used_at ? '' : 'ok'}">${c.used_at ? 'Activée' : 'En attente d\'activation'}</small></span></div>`).join('') || '<p class="mut">Aucune invitation.</p>'}</div></section></div>`,
+      cast: () => `<div class="cols"><section><h3>Nouveau message aux membres</h3><form id="cast"><div class="box">
+        <label class="field">Titre<input name="title" required maxlength="60" placeholder="Ex. : Offre VIP Club"></label>
+        <label class="field">Message<textarea name="body" rows="5" required maxlength="500" placeholder="Prix, numéro de paiement, date..."></textarea></label>
+        <label class="field">Pays${countrySelect('', 'Tous les pays', '')}</label>
+        <label class="field">Ville (vide = toutes)<input name="city" maxlength="60"></label></div>
+        <button class="btn main">Envoyer</button></form><p class="mut">Le message s'affiche 30 jours sur l'accueil des membres visés, avec une notification.</p></section>
+        <section><h3>Messages envoyés</h3><div class="box">${sent.map((c) => `<div class="code"><span><b>${esc(c.title)}</b><small>${esc(c.city || c.country || 'Tous les membres')} · ${new Date(c.created_at).toLocaleDateString('fr-FR')}</small></span><button class="btn sm" data-uncast="${c.id}" aria-label="Supprimer">${ic('trash')}</button></div>`).join('') || '<p class="mut">Aucun message.</p>'}</div></section></div>`,
+      reports: () => `<h3>Signalements</h3>${reports.map((r) => `<div class="box report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Aucun signalement à traiter.</p>'}`,
       ads: () => `<h3>Nouvelle annonce</h3><form id="ad"><div class="box">
         <label class="field">Type<select name="kind"><option value="ad">Publicité (À la une)</option><option value="news">Actualité KISORA</option><option value="vip">Événement VIP (réservé aux VIP)</option></select></label>
         <label class="field">Titre<input name="title" required maxlength="60" placeholder="Nom ou titre"></label>
@@ -523,13 +593,13 @@ const views = {
         <div id="found"></div>
         <p class="mut">Les adjoints gèrent le site, les annonces, les signalements et les certifications. Seul vous pouvez nommer ou retirer un admin.</p></section></div>`,
       admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}${tile('imghome', "Fond de l'accueil membre")}${tile('imgpublic', 'Fond avant connexion')}${tile('logo', 'Logo du site')}</div>
-        <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>
-        <div class="box"><details class="ln"><summary><small>${ic('flag')} Signalements</small><span>${reports.length ? `${reports.length} à traiter` : 'Aucun à traiter'}</span></summary>${reports.map((r) => `<div class="report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('')}</details></div>`,
+        <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>`,
     };
 
-    shell('account', `<div class="acc"><div class="who"><label class="ava" ${bg(url)}>${url ? '' : esc(me.name[0])}<i>${ic('camera')}</i><input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Changer ma photo"></label>
+    const sub = me.is_owner && accTab !== 'me'; // section du compte de gestion : titre à la place de l'en-tête
+    shell('account', sub ? `<div class="acc section"><h2>${TITLES[accTab]}</h2>${panels[accTab]()}</div>` : `<div class="acc"><div class="who"><label class="ava" ${bg(url)}>${url ? '' : esc(me.name[0])}<i>${ic('camera')}</i><input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Changer ma photo"></label>
       <div><b>${esc(me.name)}${me.certified ? certBadge : ''}${isVip() ? vipBadge : ''}</b><small>${me.is_owner ? 'Compte de gestion' : `${me.city ? `${ic('pin')} ${esc(me.city)}` : 'Ville non renseignée'}${me.is_admin ? ' · Administrateur' : ''}`}</small></div><button id="out" aria-label="Se déconnecter" title="Se déconnecter">${ic('logout')}</button></div>
-      <div class="seg">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
+      <div class="seg ${me.is_owner ? 'gone' : ''}">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
 
     on('#ask', 'click', async (_, el) => {
       const file = $('#selfie').files[0];
@@ -603,7 +673,7 @@ const views = {
       views.account();
     });
     on('[data-t]', 'click', (_, el) => { if (el.dataset.t === 'help') return views.help(); accTab = el.dataset.t; views.account(); });
-    on('#out', 'click', async () => { await sb.auth.signOut(); me = null; accTab = 'me'; landing(); });
+    on('#out', 'click', async () => { if (pushOk()) await disablePush(); localStorage.removeItem('kisora-push'); clearInterval(pinger); document.body.classList.remove('owner'); await sb.auth.signOut(); me = null; accTab = 'me'; landing(); });
     on('#file', 'change', async (_, el) => {
       if (!el.files[0]) return;
       toast('Envoi en cours…');
@@ -618,23 +688,41 @@ const views = {
     });
     on('#info', 'submit', async (e, f) => {
       e.preventDefault();
-      const d = Object.fromEntries(new FormData(f)); d.casual = 'casual' in d;
+      const d = Object.fromEntries(new FormData(f)); d.casual = 'casual' in d; d.country = d.country || null;
       const { error } = await sb.from('profiles').update(d).eq('id', me.id);
       if (error) return toast(error.message);
       toast('Profil enregistré'); views.account();
     });
     on('#inv', 'click', async () => { await rpc('create_invite'); views.account(); });
     on('[data-copy]', 'click', (_, el) => { navigator.clipboard.writeText(el.dataset.copy); toast('Code copié'); });
-    on('#vmsg', 'submit', async (e, f) => {
+    on('#vfind', 'submit', async (e, f) => {
       e.preventDefault();
-      await saveContent([{ key: 'vip_msg', value: f.msg.value.trim() }]);
-      toast('Message enregistré'); views.account();
+      const found = await rpc('admin_find', { q: f.q.value });
+      $('#vlist').innerHTML = found.map((m) => `<div class="box req"><b>${esc(m.name)}, ${m.age}${m.vip ? vipBadge : ''}</b><small>${esc([m.city, m.country].filter(Boolean).join(', '))}</small>
+        ${m.invited ? '<small>Invitation en attente</small>' : `<button class="btn sm main" data-invite="${m.id}" data-name="${esc(m.name)}">${m.vip ? 'Prolonger le VIP' : 'Inviter au VIP'}</button>`}</div>`).join('') || '<p class="mut">Aucun membre trouvé.</p>';
+      on('[data-invite]', 'click', async (_, el) => {
+        if (!confirm(`Inviter ${el.dataset.name} au VIP Club ?`)) return;
+        await rpc('admin_vip_invite', { target: el.dataset.invite });
+        toast('Invitation envoyée'); views.account();
+      });
     });
-    on('[data-vip]', 'click', async (_, el) => {
-      const r = vips[el.dataset.vip], ok = el.dataset.ok === '1';
-      if (!confirm(ok ? `Confirmez-vous avoir reçu le paiement de ${r.name} ?` : `Refuser la demande de ${r.name} ?`)) return;
-      await rpc('admin_vip_decide', { target: r.user_id, accept: ok });
-      toast(ok ? 'Code envoyé au membre' : 'Demande refusée'); views.account();
+    on('#cast', 'submit', async (e, f) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(f)); d.city = d.city.trim(); d.title = d.title.trim(); d.body = d.body.trim();
+      if (!confirm('Envoyer ce message aux membres ?')) return;
+      const { error } = await sb.from('broadcasts').insert(d);
+      if (error) return toast(error.message);
+      toast('Message envoyé'); views.account();
+    });
+    on('[data-uncast]', 'click', async (_, el) => {
+      if (!confirm('Retirer ce message ?')) return;
+      await sb.from('broadcasts').delete().eq('id', Number(el.dataset.uncast)); views.account();
+    });
+    on('#push', 'click', async () => { if (pushOn()) await disablePush(); else await enablePush(); views.account(); });
+    on('#hideon', 'change', async (_, el) => {
+      const { error } = await sb.from('profiles').update({ hide_online: el.checked }).eq('id', me.id);
+      if (error) return toast(error.message);
+      me.hide_online = el.checked; toast(el.checked ? 'Statut masqué' : 'Statut visible');
     });
     const search = async (q) => {
       const found = await rpc('owner_find', { q });
@@ -676,12 +764,79 @@ const views = {
   },
 };
 
-// Accueil du compte de gestion : ce qu'il reste à traiter
+// Compte de gestion : tableau de bord et membres
+const WEEK = 7 * 864e5;
+const isNew = (m) => Date.now() - new Date(m.created_at) < WEEK;
+const statBox = (i, n, label) => `<div class="kpi">${ic(i)}<b>${n}</b><small>${label}</small></div>`;
+const kpis = (list) => `<div class="kpis">${statBox('user', list.length, 'Membres inscrits')}${statBox('zap', list.filter((m) => m.online).length, 'En ligne maintenant')}${statBox('userPlus', list.filter(isNew).length, 'Nouveaux (7 jours)')}${statBox('crown', list.filter((m) => m.vip).length, 'VIP actifs')}</div>`;
 async function ownerHome() {
-  const [tickets, certs, vips] = await Promise.all([rpc('help_list'), rpc('admin_certifs'), rpc('admin_vips')]);
-  const stat = (to, i, n, label) => `<button data-go="${to}"><i>${ic(i)}</i><b>${n}</b><small>${label}</small></button>`;
-  shell('home', `<div class="acc"><h2>Tableau de gestion</h2><div class="stats">${stat('help', 'help', tickets.length, 'Réclamations')}${stat('certif', 'badge', certs.length, 'Certifications')}${stat('vipadm', 'crown', vips.length, 'Demandes VIP')}</div></div>`, '<span></span>');
-  on('[data-go]', 'click', (_, el) => { if (el.dataset.go === 'help') return views.help(); accTab = el.dataset.go; views.account(); });
+  const [members, tickets, certs, reports] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports')]);
+  const tile = (to, i, label, note = '') => `<button data-go="${to}">${ic(i)}<b>${label}</b><small>${note}</small></button>`;
+  const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
+  shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
+    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
+    ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
+    ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}</div>`, '<span></span>');
+  on('[data-go]', 'click', (_, el) => go(el.dataset.go));
+}
+
+let memFilter = 'all', memQuery = '', memOpen = null;
+const ago = (d) => {
+  if (!d) return 'jamais vu';
+  const min = Math.max(1, Math.round((Date.now() - new Date(d)) / 60000));
+  return min < 60 ? `vu il y a ${min} min` : min < 1440 ? `vu il y a ${Math.round(min / 60)} h` : `vu il y a ${Math.round(min / 1440)} j`;
+};
+const age = (d) => Math.floor((Date.now() - new Date(d)) / 31557600000);
+const GENDERS = { femme: 'Femme', homme: 'Homme', autre: 'Autre', tous: 'Tout le monde' };
+// Regroupe en ignorant les majuscules et espaces
+const groupBy = (list, key, empty) => {
+  const map = new Map();
+  list.forEach((m) => {
+    const label = (m[key] || '').trim() || empty, k = label.toLowerCase();
+    if (!map.has(k)) map.set(k, { label, list: [] });
+    map.get(k).list.push(m);
+  });
+  return [...map.values()].sort((a, b) => b.list.length - a.list.length);
+};
+async function membersView() {
+  if (!me.is_owner) return views.home();
+  const all = await rpc('admin_members');
+  const online = (l) => l.filter((m) => m.online).length;
+  shell('members', `<div class="acc members"><h2>Membres</h2>${kpis(all)}<div class="mcols"><section>
+    <div class="chips">${[['all', 'Tous'], ['on', 'En ligne'], ['new', 'Nouveaux'], ['vip', 'VIP']].map(([k, l]) => `<button data-f="${k}" class="${memFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <input id="msearch" type="search" placeholder="Chercher un pseudo, un e-mail, une ville" value="${esc(memQuery)}"><div id="mlist"></div></section><section id="mdetail"></section></div></div>`, '<span></span>');
+  const row = (m) => `<button class="mrow" data-m="${m.id}"><span class="mav ${m.online ? 'live' : ''}">${esc(m.name[0])}</span><span><b>${esc(m.name)}${m.certified ? certBadge : ''}${m.vip ? vipBadge : ''}${m.banned ? ' (banni)' : ''}</b><small>${GENDERS[m.gender] || ''} · ${age(m.birthdate)} ans · ${m.online ? 'en ligne' : ago(m.last_seen)}</small></span>${ic('right')}</button>`;
+  const draw = () => {
+    const q = memQuery.trim().toLowerCase();
+    const list = all.filter((m) => (memFilter === 'on' ? m.online : memFilter === 'new' ? isNew(m) : memFilter === 'vip' ? m.vip : true)
+      && (!q || `${m.name} ${m.email} ${m.city} ${m.country || ''}`.toLowerCase().includes(q)));
+    $('#mlist').innerHTML = groupBy(list, 'country', 'Pays non renseigné').map((c) => `<div class="country"><span>${esc(c.label)}</span><small>${c.list.length} membre(s) · ${online(c.list)} en ligne</small></div>
+      ${groupBy(c.list, 'city', 'Ville non renseignée').map((v) => `<div class="city"><span>${ic('pin')} ${esc(v.label)}</span><small>${v.list.length} · ${online(v.list)} en ligne</small></div>${v.list.map(row).join('')}`).join('')}`).join('') || '<p class="mut">Aucun membre.</p>';
+    on('[data-m]', 'click', (_, el) => open(el.dataset.m));
+  };
+  const open = async (id) => {
+    const m = all.find((x) => x.id === id), box = $('#mdetail');
+    memOpen = id;
+    if (!m) { box.innerHTML = '<div class="box pickm"><p class="mut">Choisissez un membre pour voir sa fiche.</p></div>'; return; }
+    const url = await photoUrl(m.photo);
+    if (memOpen !== id || !box.isConnected) return;
+    const line = (k, v) => `<dt>${k}</dt><dd>${esc(v || 'Non renseigné')}</dd>`;
+    box.innerHTML = `<div class="box card-m"><div class="mhead"><span class="mav big ${m.online ? 'live' : ''}" ${bg(url)}>${url ? '' : esc(m.name[0])}</span><span><b>${esc(m.name)}</b><small>${m.online ? 'en ligne' : ago(m.last_seen)}</small></span><button class="btn sm" id="mclose" aria-label="Fermer">${ic('x')}</button></div>
+      <dl>${line('Pays', m.country)}${line('Ville', m.city)}${line('Naissance', new Date(m.birthdate).toLocaleDateString('fr-FR'))}${line('Âge', `${age(m.birthdate)} ans`)}${line('Genre', GENDERS[m.gender])}${line('Recherche', GENDERS[m.seeking])}${line('E-mail', m.email)}${line('Inscription', new Date(m.created_at).toLocaleDateString('fr-FR'))}</dl>
+      ${m.banned ? '<p class="mut">Compte banni.</p>' : `<button class="btn main" id="minvite">${ic('crown')} ${m.vip ? 'Prolonger le VIP' : 'Inviter au VIP'}</button><button class="btn" id="mwrite">${ic('message')} Écrire</button><button class="btn" id="mcert">${ic('badge')} ${m.certified ? 'Retirer la certification' : 'Certifier'}</button>`}</div>`;
+    on('#mclose', 'click', () => { memOpen = null; box.innerHTML = ''; });
+    on('#mwrite', 'click', () => chat(m.id, m.name));
+    on('#minvite', 'click', async () => { if (!confirm(`Inviter ${m.name} au VIP Club ?`)) return; await rpc('admin_vip_invite', { target: m.id }); toast('Invitation envoyée'); });
+    on('#mcert', 'click', async () => {
+      if (!confirm(m.certified ? `Retirer la certification de ${m.name} ?` : `Certifier ${m.name} ?`)) return;
+      const selfie = await rpc('owner_certify', { target: m.id, yes: !m.certified });
+      if (selfie) await sb.storage.from('certif').remove([selfie]);
+      m.certified = !m.certified; toast(m.certified ? 'Profil certifié' : 'Certification retirée'); draw(); open(id);
+    });
+  };
+  on('.members [data-f]', 'click', (_, el) => { memFilter = el.dataset.f; el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); draw(); });
+  on('#msearch', 'input', (_, el) => { memQuery = el.value; draw(); });
+  draw(); if (memOpen) open(memOpen);
 }
 
 const isPC = () => matchMedia('(min-width:1000px) and (hover:hover) and (pointer:fine)').matches;
@@ -747,6 +902,8 @@ async function start() {
   if (!session) return q.get('inscription') ? signup() : landing();
   await reload();
   if (!me || me.banned) { await sb.auth.signOut(); toast('Compte suspendu'); return landing(); }
+  startPing();
+  if (pushOn()) subscribePush().catch(() => {});
   if (q.get('paiement')) {
     const id = q.get('id');
     const res = id ? await fetch(`/api/verify?id=${encodeURIComponent(id)}`).then((r) => r.json()).catch(() => ({})) : {};
