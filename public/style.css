@@ -377,3 +377,20 @@ body.owner #app>.brand,body.owner #app>.top{display:none}
 #mdetail .card-m{max-width:none}
 #mclose{display:none}
 }
+
+/* Messagerie : photos privées */
+.chat .msg.img{padding:5px;overflow:hidden}
+.chat .msg.img img{display:block;width:auto;max-width:min(240px,65vw);max-height:320px;object-fit:contain;border-radius:13px;cursor:zoom-in}
+.shotbar{display:flex;align-items:center;gap:10px;max-width:100%;margin:10px 0;padding:9px 11px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.shotbar[hidden]{display:none}
+.shotbar img{width:58px;height:58px;flex:none;object-fit:cover;border-radius:10px;background:#0002}
+.shotbar span{flex:1;min-width:0;color:var(--mut);font-size:.78rem}
+.btn.pic{display:flex;align-items:center;justify-content:center;min-width:44px;padding:9px}
+#viewer{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;width:100%;height:100%;padding:22px;background:#09050dee;border:0;border-radius:0;cursor:zoom-out}
+#viewer img{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:14px}
+@media(max-width:520px){
+  .shotbar{gap:6px;padding:7px}
+  .shotbar img{width:48px;height:48px}
+  .shotbar .btn{padding:8px 10px;font-size:.75rem}
+  .chat .msg.img img{max-width:62vw;max-height:260px}
+}
