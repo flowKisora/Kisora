@@ -995,7 +995,7 @@ async function chat(id, name) {
     '</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>' +
     '<div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>' +
     '<form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">' + ic('image') +
-    '</button><input type="file" id="file" accept="image/jpeg,image/webp" hidden><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>' +
+    '</button><input type="file" id="file" accept="image/*" hidden><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>' +
     '<p class="mut">' + (me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.') +
     (me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.') + '</p>' + after, undefined, 'chat:' + id);
   if (pc) sideList($('.inbox aside'), id);
