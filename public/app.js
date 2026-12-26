@@ -7,7 +7,7 @@ let recovering = location.hash.includes('type=recovery');
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
 const TTL = 30000, memo = new Map(), signed = new Map();
 const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode'];
-const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find'];
+const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo'];
 let generation = 0;
 const wipe = () => { generation++; memo.clear(); };
 async function quickFetch(input, init = {}) {
@@ -202,18 +202,30 @@ async function saveContent(rows) {
   await loadContent();
 }
 // Réduit et compresse l'image sur l'appareil avant l'envoi (WebP, sinon JPEG)
-async function shrink(file, max = 1100) {
+async function shrink(file, max = 1080, budget = 160000) {
   const img = await createImageBitmap(file);
-  const k = Math.min(1, max / Math.max(img.width, img.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  const g = c.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(img, 0, 0, c.width, c.height);
+  const c = document.createElement('canvas'), g = c.getContext('2d');
   const make = (type, q) => new Promise((ok) => c.toBlob(ok, type, q));
-  const webp = await make('image/webp', 0.82);
-  return webp?.type === 'image/webp' ? webp : make('image/jpeg', 0.8);
+  let side = Math.min(max, Math.max(img.width, img.height)), type = 'image/webp', blob;
+  for (;;) {
+    const k = side / Math.max(img.width, img.height);
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    for (const q of [0.8, 0.7, 0.6, 0.5]) {
+      blob = await make(type, q);
+      if (!blob) throw new Error('Compression image impossible');
+      if (type === 'image/webp' && blob.type !== type) {
+        type = 'image/jpeg';
+        blob = await make(type, q);
+      }
+      if (!blob) throw new Error('Compression image impossible');
+      if (blob.size <= budget) return blob;
+    }
+    if (side <= 640) return blob;
+    side = Math.round(side * 0.8);
+  }
 }
 
 function landing() {
@@ -956,36 +968,124 @@ async function sideList(box, current) {
   openOnClick(list);
 }
 
+// Photos des messages : liens privés signés, conservés brièvement en mémoire.
+function chatUrl(path) {
+  let hit = signed.get(`chat:${path}`);
+  if (!hit || Date.now() - hit.at > 3000000) {
+    hit = { at: Date.now(), url: sb.storage.from('chat').createSignedUrl(path, 3600).then(({ data, error }) => error ? '' : data?.signedUrl || '') };
+    signed.set(`chat:${path}`, hit);
+    hit.url.then((u) => { if (!u) signed.delete(`chat:${path}`); }, () => signed.delete(`chat:${path}`));
+  }
+  return hit.url;
+}
+function viewer(src) {
+  const el = document.createElement('button');
+  el.type = 'button'; el.id = 'viewer'; el.setAttribute('aria-label', 'Fermer la photo');
+  const img = document.createElement('img'); img.src = src; img.alt = 'Photo';
+  el.append(img); el.onclick = () => el.remove();
+  app.append(el);
+}
 async function chat(id, name) {
   const pc = isPC();
-  shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
-  <div class="chat"></div><form class="send"><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
-  <p class="mut">${me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
+  const before = pc ? '<div class="inbox"><aside></aside><section>' : '';
+  const after = pc ? '</section></div>' : '';
+  shell('chats', before +
+    '<div class="row"><button class="btn sm" id="back" aria-label="Retour">' + ic('back') +
+    '</button><h3 style="flex:1" id="peer">' + esc(name) +
+    '</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>' +
+    '<div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>' +
+    '<form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">' + ic('image') +
+    '</button><input type="file" id="file" accept="image/jpeg,image/webp" hidden><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>' +
+    '<p class="mut">' + (me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.') +
+    (me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.') + '</p>' + after, undefined, 'chat:' + id);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
     if (!peer.isConnected) return;
     peer.insertAdjacentHTML('beforeend', marks(map, id));
-    // On ne signale ni ne bloque l'équipe KISORA
+    // On ne signale ni ne bloque l'équipe KISORA.
     if (map.get(id)?.support) app.querySelectorAll('#rep,#blk').forEach((b) => b.remove());
   });
   const box = $('.chat');
-  let last = '';
+  let last = '', photoOk = false, ready = null;
   const load = async () => {
     const msgs = await rpc('thread', { other: id });
-    const html = msgs.map((m) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}">${m.urgent ? ic('zap') + ' ' : ''}${esc(m.body)}</div>`).join('');
-    if (html !== last) { box.innerHTML = last = html; box.scrollTop = box.scrollHeight; }
+    if (msgs.some((m) => m.from_id === id)) photoOk = true;
+    const urls = await Promise.all(msgs.map((m) => (m.photo ? chatUrl(m.photo) : '')));
+    const html = msgs.map((m, i) =>
+      '<div class="msg ' + (m.from_id === me.id ? 'me' : '') + (m.photo ? ' img' : '') + '">' +
+      (m.urgent ? ic('zap') + ' ' : '') +
+      (m.photo ? (urls[i] ? '<img src="' + esc(urls[i]) + '" alt="Photo">' : 'Photo indisponible') : esc(m.body)) +
+      '</div>'
+    ).join('');
+    if (html === last || !box.isConnected) return;
+    box.innerHTML = last = html;
+    const bottom = () => { box.scrollTop = box.scrollHeight; };
+    bottom();
+    box.querySelectorAll('img').forEach((el) => {
+      el.addEventListener('load', bottom, { once: true });
+      el.addEventListener('click', () => viewer(el.src));
+    });
   };
+  const bar = $('.shotbar'), file = $('#file');
+  const drop = () => {
+    if (ready) URL.revokeObjectURL(ready.url);
+    ready = null; bar.hidden = true; file.value = '';
+  };
+  on('#pic', 'click', () => (photoOk ? file.click() : toast('Photos possibles après sa réponse ou un match', 'help')));
+  on('#file', 'change', async () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    if (!['image/jpeg','image/png','image/webp'].includes(chosen.type)) {
+      drop(); return toast('Choisissez une image JPEG, PNG ou WebP.', 'help');
+    }
+    let blob;
+    try { blob = await shrink(chosen); } catch { drop(); return toast('Image illisible', 'help'); }
+    drop();
+    if (!blob || blob.size > 524288) return toast('Cette image dépasse la limite autorisée.', 'help');
+    ready = { blob, url: URL.createObjectURL(blob) };
+    bar.querySelector('img').src = ready.url;
+    const weight = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko');
+    bar.querySelector('span').textContent = weight(chosen.size) + ' → ' + weight(blob.size);
+    bar.hidden = false;
+  });
+  on('#nophoto', 'click', drop);
+  on('#okphoto', 'click', async (_, el) => {
+    if (!ready) return;
+    el.disabled = true;
+    toast('Envoi en cours…', 'clock');
+    const path = me.id + '/' + id + '/' + crypto.randomUUID() + '.' + (ready.blob.type === 'image/webp' ? 'webp' : 'jpg');
+    try {
+      const up = await sb.storage.from('chat').upload(path, ready.blob, { contentType: ready.blob.type, cacheControl: '31536000' });
+      if (up.error) { el.disabled = false; return toast(up.error.message || 'Envoi impossible. Vérifiez votre connexion.', 'help'); }
+      const { error } = await sb.rpc('send_photo', { target: id, path });
+      if (error) {
+        await sb.storage.from('chat').remove([path]);
+        el.disabled = false; return toast(error.message, 'help');
+      }
+      el.disabled = false; toast('Photo envoyée'); drop(); wipe(); await load();
+    } catch (error) {
+      el.disabled = false;
+      toast(error?.message || 'Envoi impossible. Vérifiez votre connexion.', 'help');
+    }
+  });
+  sb.rpc('can_photo', { target: id }).then((r) => { if (r.data === true) photoOk = true; }).catch(() => {});
   await load();
+  if (!box.isConnected) return;
   timer = setInterval(load, 5000);
   on('#back', 'click', () => views.chats());
-  on('form', 'submit', async (e, f) => {
+  on('form.send', 'submit', async (e, f) => {
     e.preventDefault();
     await rpc('send_message', { target: id, txt: f.t.value });
-    f.reset(); await reload(); load();
+    f.reset(); wipe(); await reload(); load();
   });
-  on('#rep', 'click', async () => { const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)'); if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); } });
-  on('#blk', 'click', async () => { if (confirm(`Bloquer ${name} ?`)) { await rpc('block_user', { target: id }); views.chats(); } });
+  on('#rep', 'click', async () => {
+    const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)');
+    if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); }
+  });
+  on('#blk', 'click', async () => {
+    if (confirm('Bloquer ' + name + ' ?')) { await rpc('block_user', { target: id }); views.chats(); }
+  });
 }
 
 async function buy(el) {
