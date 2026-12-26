@@ -13,11 +13,44 @@
 <meta name="apple-mobile-web-app-title" content="KISORA">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,400&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;1,9..144,400&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<style>
+/* Écran de démarrage : visible avant tout chargement */
+#boot,#welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center}
+#boot{min-height:70vh}
+#boot img{width:min(230px,62vw);height:auto;animation:breathe 1.6s ease-in-out infinite}
+#welcome{display:none;position:fixed;inset:0;z-index:50;padding:24px;background:radial-gradient(circle at 50% 35%,#3a1560,#14091f 70%);color:#fbf4ff;font-family:Manrope,sans-serif;overflow:hidden;transition:opacity .4s}
+@media(display-mode:standalone){#welcome{display:flex}}
+.ios-app #welcome{display:flex}
+#welcome.out{opacity:0;pointer-events:none}
+#welcome img{width:min(280px,72vw);height:auto;animation:pop .8s cubic-bezier(.2,1.5,.4,1) both}
+#welcome p{margin:0;font:italic 400 1.25rem Fraunces,Georgia,serif;animation:rise .7s .5s both}
+#welcome span{position:absolute;bottom:-40px;left:var(--x);width:var(--s);height:var(--s);color:#ff5c93;opacity:0;animation:fly 2.4s var(--d) ease-out infinite}
+#welcome span svg{width:100%;height:100%;fill:currentColor}
+@keyframes pop{from{opacity:0;transform:scale(.6)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes breathe{50%{transform:scale(1.05);opacity:.8}}
+@keyframes fly{15%{opacity:.85}to{transform:translateY(-90vh) rotate(25deg);opacity:0}}
+</style>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main id="app"><p class="center">Chargement…</p></main>
+<div id="welcome" aria-hidden="true"><img src="logo.png" alt="" width="640" height="366"><p>Si tu me donnes un coup...</p></div>
+<main id="app"><div id="boot"><img src="logo.png" alt="KISORA" width="640" height="366"></div></main>
+<script>
+// Accueil animé : une fois par lancement de l'application. Logo et slogan choisis par l'administrateur, s'ils sont connus.
+(() => {
+  if (navigator.standalone === true) document.documentElement.classList.add('ios-app');
+  try {
+    if (sessionStorage.getItem('kisora-vu')) return document.getElementById('welcome').remove();
+    const c = JSON.parse(localStorage.getItem('kisora-site'))?.content || {};
+    if (c.title) document.querySelector('#welcome p').textContent = c.title;
+    if (String(c.logo || '').startsWith('https://')) document.querySelectorAll('#welcome img,#boot img').forEach((i) => { i.removeAttribute('width'); i.removeAttribute('height'); i.src = c.logo; });
+  } catch { /* stockage indisponible */ }
+})();
+</script>
 <div id="toast" role="status"></div>
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script defer src="config.js"></script>

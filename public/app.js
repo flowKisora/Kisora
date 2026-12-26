@@ -35,7 +35,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
-let me = null, timer = null, free = false, accTab = 'me';
+let me = null, timer = null, free = false, accTab = 'me', turn = 0;
 
 // Pastille discrète : kind = 'check' (succès), 'help' (problème), 'clock' (en cours), 'heart' (match)
 function toast(t, kind = 'check') {
@@ -190,9 +190,11 @@ async function trimLogo(file) {
   out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
   return new Promise((ok) => out.toBlob(ok, 'image/png'));
 }
+const savedSite = () => { try { return JSON.parse(localStorage.getItem('kisora-site')); } catch { return null; } };
+function keepSite() { try { localStorage.setItem('kisora-site', JSON.stringify({ content, free })); } catch { /* stockage indisponible */ } }
 async function loadContent() {
   const { data } = await sb.from('site_content').select('key,value');
-  content = Object.fromEntries((data || []).map((r) => [r.key, r.value]));
+  if (data) { content = Object.fromEntries(data.map((r) => [r.key, r.value])); keepSite(); }
 }
 async function saveContent(rows) {
   const { error } = await sb.from('site_content').upsert(rows);
@@ -348,6 +350,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const contentOf = () => app.querySelectorAll(':scope > :not(nav):not(aside):not(.brand):not(.top):not(.bgfade)');
 // Dès le toucher : le bouton choisi s'allume et l'ancienne page s'estompe
 app.addEventListener('click', (e) => {
+  if (e.target.closest('nav [data-tab], .seg [data-t], [data-go], [data-side], [data-i], [data-write]')) turn++;
   const b = e.target.closest('nav [data-tab], .seg [data-t], [data-go], [data-side]');
   if (!b || !me || b.classList.contains('on')) return;
   if (b.matches('[data-tab], [data-t], [data-side]')) [...b.parentElement.children].forEach((x) => x.classList.toggle('on', x === b));
@@ -409,6 +412,7 @@ async function annonces() {
 
 const views = {
   async home() {
+    const asked = turn;
     if (me.is_owner) return ownerHome();
     const [mine, all, admirers, convs, fresh, casts] = await Promise.all([
       reload().then(() => photoUrl(me.photo)),
@@ -429,6 +433,7 @@ const views = {
     const hour = new Date().getHours();
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${ic(icon)}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
+    if (asked !== turn) return;
     shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'}</small><b>${esc(me.name)}</b></span>${free ? '' : `<em>${ic('zap')} ${me.tokens}</em>`}</header>
       <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : stat('discover', 'userPlus', fresh.length, 'Nouveaux')}</div>
       <div class="extras">${extras}</div>
@@ -478,6 +483,7 @@ const views = {
   },
 
   async discover() {
+    const asked = turn;
     if (!tier()) return views.offers();
     let [list, mine] = await Promise.all([rpc('discover'), photoUrl(me.photo)]);
     const bmap = await badges(list);
@@ -502,6 +508,7 @@ const views = {
         <div class="pcinfo"><h2>${esc(p.name)}, ${p.age}${mark(p)}</h2>${p.city ? `<p class="mut">${ic('pin')} ${esc(p.city)}</p>` : ''}<p>${esc(p.bio)}</p>${p.casual ? `<span class="tag">${ic('sparkles')} Sans prise de tête</span>` : ''}</div>
         <div class="rounds"><button id="no" aria-label="Passer">${ic('x')}</button><button id="yes" class="love" aria-label="Coup de cœur">${ic('heart')}</button><button id="urg" aria-label="Message urgent">${ic('zap')}</button></div>
         ${soon.length ? `<h4>À découvrir ensuite</h4><div class="soon">${soon.map((x, k) => `<button data-s="${x.id}"><span ${bg(urls[k])}>${urls[k] ? '' : esc(x.name[0])}</span>${esc(x.name)}</button>`).join('')}</div>` : ''}`;
+      if (asked !== turn) return;
       shell('discover', body, head);
       on('[data-f]', 'click', (_, el) => {
         if (el.dataset.f === '1' && !city(me.city)) return toast('Ajoutez votre ville dans Profil', 'help');
@@ -524,17 +531,21 @@ const views = {
   },
 
   async likes() {
+    const asked = turn;
     if (tier() !== 'premium' && tier() !== 'ultra') return shell('likes', '<p class="center">Passez à Premium pour voir qui vous a aimé.</p>');
     const list = await rpc('admirers');
     const [urls, bmap] = await Promise.all([Promise.all(list.map((p) => photoUrl(p.photo))), badges(list)]);
+    if (asked !== turn) return;
     shell('likes', `<h2>Ils vous ont aimé</h2>${list.map((p, i) => `<div class="card item"><span class="av" ${bg(urls[i])}></span><span style="flex:1">${esc(p.name)}${marks(bmap, p.id)}, ${p.age} · ${esc(p.city)}</span><button class="btn sm main" data-like="${p.id}" aria-label="Coup de cœur">${ic('heart')}</button></div>`).join('') || '<p class="mut">Personne pour le moment.</p>'}`);
     on('[data-like]', 'click', async (_, el) => { await rpc('swipe', { target: el.dataset.like, is_like: true }); toast("C'est un match !", 'heart'); views.chats(); });
   },
 
   async chats() {
+    const asked = turn;
     const list = await rpc('conversations');
     const [urls, bmap] = await Promise.all([Promise.all(list.map((p) => photoUrl(p.photo))), badges(list)]);
     const items = convItems(list, urls, null, bmap);
+    if (asked !== turn) return;
     shell('chats', isPC() ? `<div class="inbox"><aside><h2>Messages</h2>${items}</aside><section class="pick"><div>${ic('message')}</div><p class="mut">Choisissez une conversation.</p></section></div>` : `<h2>Messages</h2>${items}`);
     openOnClick(list);
   },
@@ -551,12 +562,14 @@ const views = {
   },
 
   async vip() {
+    const asked = turn;
     if (me.is_owner) { accTab = 'vipadm'; return views.account(); }
     await reload();
     if (!vipVisible()) return views.home();
     const events = isVip() ? (await annonces()).filter((a) => a.kind === 'vip' && live(a)) : [];
     const perks = [['crown', 'Badge VIP doré'], ['flame', 'Profil mis en avant dans Découvrir'], ['message', '10 messages par jour sans match, et vos messages en tête'], ['help', 'Assistance prioritaire'], ['eyeOff', 'Mode discret'], ['sparkles', 'Soirées et événements réservés']];
     const request = me.invite ? `<div class="box certbox"><b>${ic('crown')} Votre invitation</b><p>Code personnel : ${esc(me.invite.code)}</p><button class="btn main" data-redeem="${esc(me.invite.code)}">${isVip() ? 'Prolonger d\'un mois' : 'Activer mon VIP (1 mois)'}</button></div>` : '';
+    if (asked !== turn) return;
     shell('vip', `<div class="acc vipclub"><div class="viphead">${ic('crown')}<h2>VIP Club</h2><p>${isVip() ? `Membre VIP jusqu'au ${new Date(me.vip_until).toLocaleDateString('fr-FR')}` : 'Sur invitation uniquement · 1 mois'}</p></div>
       <div class="box">${perks.map(([i, t]) => `<div class="perk">${ic(i)}<span>${t}</span></div>`).join('')}</div>
       ${isVip() ? `<label class="box switch"><span>Mode discret<small>Visible seulement des personnes que vous avez aimées</small></span><input type="checkbox" id="discreet" ${me.discreet ? 'checked' : ''}></label>
@@ -574,6 +587,7 @@ const views = {
   members: () => membersView(),
 
   async help() {
+    const asked = turn;
     const list = await rpc('help_list');
     const staff = me.is_admin;
     const label = (s) => SUBJECTS.find((x) => x[0] === s)?.[1] || s;
@@ -583,6 +597,7 @@ const views = {
       <div class="thread">${(t.messages || []).map((m) => `<div class="msg ${m.staff === Boolean(staff) ? 'me' : ''}">${m.staff && !staff ? '<small>Assistance KISORA</small>' : ''}${esc(m.body)}</div>`).join('')}</div>
       ${t.status === 'open' && !t.guest ? `<form class="send" data-reply="${t.id}"><input name="t" placeholder="Votre réponse" maxlength="1000" required><button class="btn main">Envoyer</button></form>` : ''}
       ${staff && t.status === 'open' ? `<button class="btn sm" data-close="${t.id}">Clôturer la demande</button>` : ''}</details>`;
+    if (asked !== turn) return;
     shell('help', `<div class="acc"><h2>Assistance</h2>${me.is_owner ? '' : `<details class="box ln" ${list.length ? '' : 'open'}><summary><small>Nouvelle réclamation</small><span>Expliquez-nous le problème</span></summary>
         <form id="newtk">${subjectSelect()}<label>Message<textarea name="body" rows="4" required maxlength="1000"></textarea></label><button class="btn main">Envoyer</button></form></details>`}
       <h3>${staff ? `Demandes à traiter (${list.length}), VIP en premier` : 'Mes demandes'}</h3>${list.map(card).join('') || '<p class="mut">Aucune demande.</p>'}</div>`, '<span></span>');
@@ -592,6 +607,7 @@ const views = {
   },
 
   async account() {
+    const asked = turn;
     await reload();
     if (['admin', 'ads', 'certif', 'vipadm', 'reports', 'cast'].includes(accTab) && !me.is_admin) accTab = 'me';
     if (accTab === 'team' && !me.is_owner) accTab = 'me';
@@ -678,6 +694,7 @@ const views = {
     };
 
     const sub = me.is_owner && accTab !== 'me'; // section du compte de gestion : titre à la place de l'en-tête
+    if (asked !== turn) return;
     shell('account', sub ? `<div class="acc section"><h2>${TITLES[accTab]}</h2>${panels[accTab]()}</div>` : `<div class="acc"><div class="who"><label class="ava" ${bg(url)}>${url ? '' : esc(me.name[0])}<i>${ic('camera')}</i><input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Changer ma photo"></label>
       <div><b>${esc(me.name)}${me.certified ? certBadge : ''}${isVip() ? vipBadge : ''}</b><small>${me.is_owner ? 'Compte de gestion' : `${me.city ? `${ic('pin')} ${esc(me.city)}` : 'Ville non renseignée'}${me.is_admin ? ' · Administrateur' : ''}`}</small></div><button id="out" aria-label="Se déconnecter" title="Se déconnecter">${ic('logout')}</button></div>
       <div class="seg ${me.is_owner ? 'gone' : ''}">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
@@ -855,9 +872,11 @@ const isNew = (m) => Date.now() - new Date(m.created_at) < WEEK;
 const statBox = (i, n, label) => `<div class="kpi">${ic(i)}<b>${n}</b><small>${label}</small></div>`;
 const kpis = (list) => `<div class="kpis">${statBox('user', list.length, 'Membres inscrits')}${statBox('zap', list.filter((m) => m.online).length, 'En ligne maintenant')}${statBox('userPlus', list.filter(isNew).length, 'Nouveaux (7 jours)')}${statBox('crown', list.filter((m) => m.vip).length, 'VIP actifs')}</div>`;
 async function ownerHome() {
+  const asked = turn;
   const [members, tickets, certs, reports] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports')]);
   const tile = (to, i, label, note = '') => `<button data-go="${to}">${ic(i)}<b>${label}</b><small>${note}</small></button>`;
   const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
+  if (asked !== turn) return;
   shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
     ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
     ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
@@ -884,9 +903,11 @@ const groupBy = (list, key, empty) => {
   return [...map.values()].sort((a, b) => b.list.length - a.list.length);
 };
 async function membersView() {
+  const asked = turn;
   if (!me.is_owner) return views.home();
   const all = await rpc('admin_members');
   const online = (l) => l.filter((m) => m.online).length;
+  if (asked !== turn) return;
   shell('members', `<div class="acc members"><h2>Membres</h2>${kpis(all)}<div class="mcols"><section>
     <div class="chips">${[['all', 'Tous'], ['on', 'En ligne'], ['new', 'Nouveaux'], ['vip', 'VIP']].map(([k, l]) => `<button data-f="${k}" class="${memFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <input id="msearch" type="search" placeholder="Pseudo, e-mail, numéro ou ville" value="${esc(memQuery)}"><div id="mlist"></div></section><section id="mdetail"></section></div></div>`, '<span></span>');
@@ -979,7 +1000,13 @@ async function buy(el) {
 async function start() {
   clearInterval(timer);
   if (!sb || cfg.SUPABASE_URL.includes('VOTRE-PROJET')) { landing(); return; }
-  [free] = await Promise.all([sb.rpc('free_mode').then((r) => r.data === true), loadContent()]);
+  const saved = savedSite();
+  if (saved) { content = saved.content || {}; free = saved.free === true; }
+  const before = JSON.stringify([content, free]);
+  const fresh = Promise.all([sb.rpc('free_mode'), loadContent()]).then(([r]) => { if (!r.error) { free = r.data === true; keepSite(); } });
+  if (!saved) await fresh;
+  // déjà vu : on affiche tout de suite, puis on actualise si quelque chose a changé
+  else fresh.then(() => { if (!me && shown === 'landing' && JSON.stringify([content, free]) !== before) landing(); }).catch(() => {});
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (recovering) return newPassword();
@@ -995,6 +1022,35 @@ async function start() {
     toast(res.status === 'paid' ? 'Paiement confirmé, merci !' : 'Paiement non confirmé pour le moment.');
     return views.offers();
   }
+  const hour = new Date().getHours();
+  shell('home', me.is_owner ? '<div class="acc board"><h2>Tableau de bord</h2><div class="skel"></div><div class="skel tall"></div></div>'
+    : `<div class="home"><header class="hello"><span class="av"></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'}</small><b>${esc(me.name)}</b></span></header><div class="skel"></div><div class="skel tall"></div></div>`, me.is_owner ? '<span></span>' : undefined);
   views.home();
 }
-if (sb) sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(newPassword, 0); } });start();
+let swipe = null;
+const sideways = (el) => {
+  for (; el && el !== app; el = el.parentElement) {
+    if (el.matches('input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
+    if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+  }
+  return false;
+};
+app.addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  // les bords de l'écran restent au geste « retour » du téléphone
+  swipe = e.touches.length === 1 && me && !shown.startsWith('chat:') && t.clientX > 24 && t.clientX < innerWidth - 24 && !sideways(e.target)
+    ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+}, { passive: true });
+app.addEventListener('touchmove', (e) => { if (e.touches.length > 1) swipe = null; }, { passive: true });
+app.addEventListener('touchcancel', () => { swipe = null; }, { passive: true });
+app.addEventListener('touchend', (e) => {
+  if (!swipe || isPC()) return;
+  const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, quick = Date.now() - swipe.at < 700;
+  swipe = null;
+  if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+  const tabs = [...app.querySelectorAll('nav [data-tab]')];
+  const next = tabs[tabs.findIndex((b) => b.classList.contains('on')) + (dx < 0 ? 1 : -1)];
+  if (next && tabs.some((b) => b.classList.contains('on'))) next.click();
+}, { passive: true });
+if (sb) sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(newPassword, 0); } });
+start();
