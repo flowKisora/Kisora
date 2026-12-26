@@ -167,7 +167,6 @@ nav{border-radius:26px;white-space:nowrap}
 .dots{text-align:center}.dots i{display:inline-block;width:6px;height:6px;border-radius:9px;background:#ffffff40;margin:0 3px;transition:width .2s}.dots i.on{width:18px;background:var(--a)}
 .btn.full{display:block;width:100%;margin:14px 0}
 .newsline{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);color:var(--txt);text-decoration:none;overflow-wrap:anywhere}.newsline:last-child{border:0}
-.newsline b{display:block;font-size:.85rem}.newsline small{display:block;color:var(--mut);font-size:.75rem}
 .tools{display:flex;gap:6px;flex:none}.code>span:first-child{min-width:0;overflow-wrap:anywhere}
 .seg button{padding-left:4px;padding-right:4px;font-size:.76rem}
 nav{max-width:calc(100vw - 16px)}
@@ -378,19 +377,24 @@ body.owner #app>.brand,body.owner #app>.top{display:none}
 #mclose{display:none}
 }
 
-/* Messagerie : photos privées */
-.chat .msg.img{padding:5px;overflow:hidden}
-.chat .msg.img img{display:block;width:auto;max-width:min(240px,65vw);max-height:320px;object-fit:contain;border-radius:13px;cursor:zoom-in}
-.shotbar{display:flex;align-items:center;gap:10px;max-width:100%;margin:10px 0;padding:9px 11px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+/* Balayage entre rubriques, attente de l'accueil et présentation */
+html,body{overscroll-behavior-x:none}
+.skel{grid-column:1/-1;height:84px;border-radius:20px;margin:14px 0;background:linear-gradient(100deg,#ffffff0d 30%,#ffffff1f 50%,#ffffff0d 70%) 0 0/200% 100%;animation:shine 1.2s linear infinite}
+.skel.tall{height:220px}
+@keyframes shine{to{background-position:-200% 0}}
+#intro{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:28px;text-align:center;background:radial-gradient(circle at 50% 30%,#3a1560,#14091f 70%)}
+#intro .skip{position:absolute;top:calc(20px + env(safe-area-inset-top));right:20px}
+#intro .slide{animation:in .35s ease;max-width:320px}
+#intro .slide span{display:grid;place-items:center;width:110px;height:110px;margin:0 auto 22px;border-radius:50%;background:var(--g);color:#1b0712;box-shadow:0 18px 40px #ff3d7760}
+#intro .slide svg{width:52px;height:52px}
+#intro .btn{width:100%;max-width:320px}
+
+/* Photos dans les messages */
+.send .pic{flex:none;width:46px;padding:0;display:grid;place-items:center}.send .pic svg{width:20px;height:20px}
+.send input[name=t]{min-width:0;flex:1}
+.msg.img{padding:4px}.msg.img img{display:block;width:220px;max-width:100%;max-height:280px;object-fit:cover;border-radius:15px;cursor:zoom-in}
+.shotbar{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px;border:1px solid var(--line);border-radius:18px;background:#ffffff0d}
 .shotbar[hidden]{display:none}
-.shotbar img{width:58px;height:58px;flex:none;object-fit:cover;border-radius:10px;background:#0002}
-.shotbar span{flex:1;min-width:0;color:var(--mut);font-size:.78rem}
-.btn.pic{display:flex;align-items:center;justify-content:center;min-width:44px;padding:9px}
-#viewer{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;width:100%;height:100%;padding:22px;background:#09050dee;border:0;border-radius:0;cursor:zoom-out}
-#viewer img{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:14px}
-@media(max-width:520px){
-  .shotbar{gap:6px;padding:7px}
-  .shotbar img{width:48px;height:48px}
-  .shotbar .btn{padding:8px 10px;font-size:.75rem}
-  .chat .msg.img img{max-width:62vw;max-height:260px}
-}
+.shotbar img{width:54px;height:54px;object-fit:cover;border-radius:12px}.shotbar span{flex:1;font-size:.74rem;color:var(--mut)}
+#viewer{position:fixed;inset:0;z-index:45;display:grid;place-items:center;padding:14px;border:0;background:#08030ef2;cursor:zoom-out}
+#viewer img{max-width:100%;max-height:92vh;border-radius:14px}
