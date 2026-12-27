@@ -479,3 +479,22 @@ nav.away{translate:0 170%}
 /* Rappel discret : compact et léger, réaffiché uniquement si le quota est dépassé */
 .note{max-width:360px;margin:6px auto 0;padding:0 8px;color:var(--mut);font-size:.62rem;font-weight:400;line-height:1.5;letter-spacing:.012em;opacity:.78}
 .note.warn{color:#ffc58a;font-size:.62rem;font-weight:400;line-height:1.5;opacity:1}
+
+/* Messagerie : même cadran horizontal que « Exprimez-vous » */
+.in-chat #app>nav{display:none!important}
+.in-chat #toast{bottom:calc(22px + env(safe-area-inset-bottom))}
+.send{display:block;max-width:none;margin:0}
+.chat-composer{display:flex;align-items:center;gap:8px;width:100%;min-height:50px;box-sizing:border-box;padding:5px 8px;border:1px solid var(--line);border-radius:999px;background:#ffffff0f}
+.chat-composer .chat-action{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;margin:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--txt);cursor:pointer}
+.chat-composer .chat-action svg{width:20px;height:20px}
+.chat-composer .chat-action.off{opacity:.42}
+.chat-composer .chat-action.chat-submit{color:var(--a);opacity:1}
+.chat-composer .chat-action[hidden]{display:none!important}
+.chat-composer .chat-text{display:block;flex:1 1 auto;min-width:0;width:0;height:36px;margin:0;padding:7px 2px;border:0!important;border-radius:0;background:transparent!important;color:var(--txt);font:400 .9rem Manrope,sans-serif;box-shadow:none;outline:none}
+.chat-composer .chat-text::placeholder{color:var(--mut);opacity:1}
+.chat-composer .chat-text:focus-visible{outline:none}
+.in-chat .chat{height:min(66vh,calc(100dvh - 260px));gap:7px}
+.msg{max-width:78%;padding:7px 11px;border-radius:16px;font-size:.88rem;line-height:1.42}
+.msg.img{padding:4px}
+.msg.voice{padding:6px}
+@media(max-width:420px){.chat-composer{gap:5px;padding:5px 6px}.chat-composer .chat-action{flex-basis:32px;width:32px;height:32px}.chat-composer .chat-text{font-size:.86rem}}

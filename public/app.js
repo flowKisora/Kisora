@@ -392,6 +392,7 @@ function shell(tab, html, head, key) {
   const side = me.is_owner ? `<aside class="side">${logo()}${SIDE.map(([group, items]) => `<h6>${group}</h6>${items.map(([id, label, i]) => `<button data-side="${id}" class="${id === current ? 'on' : ''}">${ic(i)} ${label}</button>`).join('')}`).join('')}</aside>` : '';
   app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
   ${side}<nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === (me.is_owner && tab === 'account' && accTab !== 'me' ? 'home' : tab) ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
+  document.body.classList.toggle('in-chat', Boolean(key && key.startsWith('chat:')));
   document.body.classList.toggle('owner', me.is_owner === true);
   on('[data-tab]', 'click', (_, el) => { if (el.dataset.tab === tab) wipe(); if (el.dataset.tab === 'account' && me.is_owner) accTab = 'me'; views[el.dataset.tab](); });
   on('[data-side]', 'click', (_, el) => go(el.dataset.side));
@@ -1304,7 +1305,7 @@ async function chat(id, name) {
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
   <div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
-  <form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">${ic('image')}</button><input type="file" id="file" accept="image/*" hidden><button type="button" class="btn pic off" id="mic" aria-label="Note vocale">${ic('mic')}</button><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
+  <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
   <p class="note" ${firstHint() ? '' : 'hidden'}>${me.is_owner ? 'Vous écrivez en tant que KISORA.' : quotaText()}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
@@ -1367,6 +1368,14 @@ async function chat(id, name) {
   if (!box.isConnected) return;
   timer = setInterval(load, 5000);
   on('#back', 'click', () => views.chats());
+  const messageField = $('input[name=t]'), sendMessageButton = $('#sendmsg'), voiceButton = $('#mic');
+  const syncChatComposer = () => {
+    const writing = Boolean(messageField.value.trim());
+    sendMessageButton.hidden = !writing;
+    voiceButton.hidden = writing;
+  };
+  messageField.addEventListener('input', syncChatComposer);
+  syncChatComposer();
   on('form.send', 'submit', async (e, f) => {
     e.preventDefault();
     const { error } = await sb.rpc('send_message', { target: id, txt: f.t.value });
@@ -1381,7 +1390,7 @@ async function chat(id, name) {
       }
       return toast(error.message, 'help');
     }
-    f.reset(); await reload(); load();
+    f.reset(); syncChatComposer(); await reload(); load();
   });
   on('#rep', 'click', async () => { const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)'); if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); } });
   on('#blk', 'click', async () => { if (confirm(`Bloquer ${name} ?`)) { await rpc('block_user', { target: id }); views.chats(); } });
