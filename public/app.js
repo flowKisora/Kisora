@@ -1526,7 +1526,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     });
   };
 
-  // Répondre à un message précis : balayer celui de l'autre vers la gauche, le sien vers la droite
+  // Répondre à un message précis : balayer celui de l'autre de gauche à droite, le sien de droite à gauche
   const stopReply = () => { replyTo = null; replybar.hidden = true; };
   const startReply = (el) => {
     const m = byId.get(Number(el.dataset.id));
@@ -1541,7 +1541,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   box.addEventListener('touchstart', (e) => {
     const el = e.target.closest('.msg'), t = e.touches[0];
     dragging = el && e.touches.length === 1 && !e.target.closest('audio')
-      ? { el, x: t.clientX, y: t.clientY, dir: el.classList.contains('me') ? 1 : -1, move: 0, side: false } : null;
+      ? { el, x: t.clientX, y: t.clientY, dir: el.classList.contains('me') ? -1 : 1, move: 0, side: false } : null;
   }, { passive: true });
   box.addEventListener('touchmove', (e) => {
     if (!dragging) return;
