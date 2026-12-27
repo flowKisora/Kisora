@@ -1107,11 +1107,25 @@ async function postCards(list) {
     Promise.all(list.map((x) => (x.photo ? fileUrl('posts', x.photo) : ''))),
     badges(list.map((x) => ({ id: x.author }))),
   ]);
-  return list.map((x, i) => `<article class="post" data-post="${x.id}">
-    <button class="by" ${x.mine ? 'disabled' : `data-author="${x.author}"`}><span class="av" ${bg(avatars[i])}></span><span><b>${esc(x.name)}</b>${marks(bmap, x.author)}<small>${since(x.at)}</small></span></button>
-    ${x.body ? `<p class="pre">${esc(x.body)}</p>` : ''}${images[i] ? `<img src="${esc(images[i])}" alt="Photo" loading="lazy">` : ''}
-    <div class="acts"><button class="plike ${x.liked ? 'on' : ''}" aria-label="J'aime">${ic('heart')}<span>${x.likes || ''}</span></button>
-    ${x.mine || me.is_admin ? '<button class="link del">Supprimer</button>' : ''}${x.mine ? '' : '<button class="link flag">Signaler</button>'}</div></article>`).join('');
+  return list.map((x, i) => {
+    const own = Boolean(x.mine) || String(x.author) === String(me.id);
+    const canDelete = own || Boolean(me.is_admin);
+    return `<article class="post" data-post="${x.id}">
+      <div class="post-head">
+        ${canDelete ? `<div class="post-menu-wrap">
+          <button type="button" class="post-menu-toggle" aria-label="Options de la publication" aria-haspopup="menu" aria-expanded="false">⋮</button>
+          <div class="post-menu" role="menu" hidden><button type="button" class="del" role="menuitem">Supprimer</button></div>
+        </div>` : ''}
+        <button class="by" ${own ? 'disabled' : `data-author="${x.author}"`}><span class="av" ${bg(avatars[i])}></span><span><b>${esc(x.name)}</b>${marks(bmap, x.author)}<small>${since(x.at)}</small></span></button>
+      </div>
+      ${x.body ? `<p class="pre">${esc(x.body)}</p>` : ''}${images[i] ? `<img src="${esc(images[i])}" alt="Photo publiée par ${esc(x.name)}" loading="lazy">` : ''}
+      <div class="acts">
+        <button class="plike ${x.liked ? 'on' : ''}" aria-label="J'aime">${ic('heart')}<span>${x.likes || ''}</span></button>
+        ${own ? '' : `<button type="button" class="write-post" data-chat-to="${esc(x.author)}" data-chat-name="${esc(x.name)}">${ic('message')}<span>Écrire</span></button>`}
+        ${own ? '' : '<button class="link flag">Signaler</button>'}
+      </div>
+    </article>`;
+  }).join('');
 }
 function bindPosts(root) {
   root.querySelectorAll('.post:not([data-bound])').forEach((card) => {
@@ -1119,6 +1133,25 @@ function bindPosts(root) {
     const post = Number(card.dataset.post);
     card.querySelector('[data-author]')?.addEventListener('click', (e) => openCard(e.currentTarget.dataset.author));
     card.querySelector('img')?.addEventListener('click', (e) => viewer(e.currentTarget.src));
+    card.querySelector('.post-menu-toggle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const toggle = e.currentTarget, menu = card.querySelector('.post-menu');
+      const opening = menu.hidden;
+      root.querySelectorAll('.post-menu').forEach((other) => {
+        other.hidden = true;
+        other.previousElementSibling?.setAttribute('aria-expanded', 'false');
+      });
+      menu.hidden = !opening;
+      toggle.setAttribute('aria-expanded', String(opening));
+    });
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.post-menu-wrap')) return;
+      const menu = card.querySelector('.post-menu'), toggle = card.querySelector('.post-menu-toggle');
+      if (menu && !menu.hidden) {
+        menu.hidden = true;
+        toggle?.setAttribute('aria-expanded', 'false');
+      }
+    });
     card.querySelector('.plike').addEventListener('click', async (e) => {
       const b = e.currentTarget, count = b.querySelector('span');
       b.disabled = true;
@@ -1127,6 +1160,10 @@ function bindPosts(root) {
       if (error) return toast(error.message, 'help');
       b.classList.toggle('on', data);
       count.textContent = Math.max(0, Number(count.textContent || 0) + (data ? 1 : -1)) || '';
+    });
+    card.querySelector('.write-post')?.addEventListener('click', (e) => {
+      const button = e.currentTarget;
+      chat(button.dataset.chatTo, button.dataset.chatName);
     });
     card.querySelector('.del')?.addEventListener('click', async () => {
       if (!confirm('Supprimer cette publication ?')) return;

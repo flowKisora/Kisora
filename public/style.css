@@ -583,3 +583,60 @@ body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
 .in-chat .inbox section>form.send{margin-bottom:0!important}
 .in-chat .inbox section>.note{margin:5px auto 6px}
 
+
+
+/* Publications : présentation ouverte, actions discrètes et photos soignées */
+#posts .post{
+  background:transparent;
+  border:0;
+  border-bottom:1px solid var(--line);
+  border-radius:0;
+  box-shadow:none;
+  padding:16px 0 20px;
+  margin:0 0 4px;
+}
+#posts .post:last-child{border-bottom:0}
+.post-head{display:flex;align-items:center;gap:8px;min-width:0}
+.post-head .by{flex:1;min-width:0}
+.post-menu-wrap{position:relative;z-index:3;flex:0 0 32px;align-self:flex-start}
+.post-menu-toggle{
+  display:grid;place-items:center;width:32px;height:36px;padding:0;
+  border:0;border-radius:50%;background:transparent;color:var(--mut);
+  font:700 1.35rem/1 Manrope,sans-serif;cursor:pointer;
+}
+.post-menu-toggle:hover,.post-menu-toggle:focus-visible{background:#ffffff12;color:var(--txt)}
+.post-menu{
+  position:absolute;top:34px;left:0;min-width:150px;padding:5px;
+  border:1px solid var(--line);border-radius:13px;background:#24152f;
+  box-shadow:0 10px 26px #0007;
+}
+.post-menu[hidden]{display:none}
+.post-menu .del{
+  display:block;width:100%;padding:10px 12px;border:0;border-radius:9px;
+  background:transparent;color:var(--txt);text-align:left;
+  font:500 .84rem Manrope,sans-serif;cursor:pointer;
+}
+.post-menu .del:hover,.post-menu .del:focus-visible{background:#ffffff12}
+#posts .post>img{
+  display:block;width:100%;height:auto;max-width:100%;
+  max-height:min(70vh,540px);object-fit:contain;
+  margin-top:12px;border-radius:18px;background:#10091a;
+  box-shadow:0 8px 26px #0003;cursor:zoom-in;
+}
+.post .acts{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin-top:12px}
+.post .plike{flex:none;gap:6px;margin-right:0;padding:7px 9px;border-radius:999px}
+.post .write-post{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:34px;padding:6px 12px;border:1px solid var(--line);
+  border-radius:999px;background:#ffffff0b;color:var(--txt);
+  font:600 .78rem Manrope,sans-serif;cursor:pointer;
+}
+.post .write-post .ic{width:16px;height:16px;color:var(--a)}
+.post .write-post:hover,.post .write-post:focus-visible{background:#ffffff18;border-color:#ffffff35}
+.post .acts .flag{margin-left:auto}
+@media(max-width:520px){
+  #posts .post{padding:14px 0 18px}
+  #posts .post>img{max-height:65vh;border-radius:15px}
+  .post .acts{gap:8px}
+  .post .write-post{padding:6px 10px}
+}
