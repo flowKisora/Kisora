@@ -6,7 +6,7 @@ let recovering = location.hash.includes('type=recovery');
 // Mémoire courte : revenir sur une rubrique ne redemande pas au serveur ce qu'il vient d'envoyer.
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
 const TTL = 30000, memo = new Map(), signed = new Map();
-const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes'];
+const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes', 'feed', 'flags_list'];
 const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo'];
 let generation = 0;
 const wipe = () => { generation++; memo.clear(); };
@@ -75,7 +75,7 @@ async function badges(list) {
   const { data } = await sb.rpc('badges', { ids: list.map((p) => p.id) });
   return new Map((data || []).map((b) => [b.id, b]));
 }
-const marks = (map, id) => (map?.get(id)?.certified ? certBadge : '') + (map?.get(id)?.vip ? vipBadge : '') + (map?.get(id)?.online ? '<span class="dot" title="En ligne"></span>' : '');
+const marks = (map, id) => (map?.get(id)?.certified || map?.get(id)?.support ? certBadge : '') + (map?.get(id)?.vip ? vipBadge : '') + (map?.get(id)?.online ? '<span class="dot" title="En ligne"></span>' : '');
 // Le VIP Club n'apparaît qu'aux membres VIP ou invités
 const vipVisible = () => isVip() || Boolean(me.invite);
 const COUNTRIES = ['Bénin', 'Togo', "Côte d'Ivoire", 'Sénégal', 'Burkina Faso', 'Niger', 'Mali', 'Nigeria', 'Ghana', 'Cameroun', 'Gabon', 'France', 'Autre'];
@@ -422,14 +422,16 @@ const views = {
   async home() {
     const asked = turn;
     if (me.is_owner) return ownerHome();
-    const [mine, all, admirers, convs, fresh, casts] = await Promise.all([
+    const [mine, all, admirers, convs, fresh, casts, posts] = await Promise.all([
       reload().then(() => photoUrl(me.photo)),
       annonces(),
       tier() === 'premium' || tier() === 'ultra' ? rpc('admirers') : [],
       rpc('conversations'),
       soft('new_members'),
       soft('my_broadcasts'),
+      soft('feed'),
     ]);
+    const wall = await postCards(posts);
     const freshUrls = await Promise.all(fresh.map((p) => photoUrl(p.photo)));
     const extras = `${me.invite && !isVip() ? `<button class="box notice gold" data-go="vip">${ic('crown')}<span><b>Vous êtes invité au VIP Club</b><small>Touchez pour activer votre accès</small></span></button>` : ''}
       ${casts.map((c) => `<div class="box notice">${ic('megaphone')}<span><b>${esc(c.title)}</b><small class="pre">${esc(c.body)}</small></span></div>`).join('')}
@@ -442,14 +444,17 @@ const views = {
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${ic(icon)}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     if (asked !== turn) return;
-    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'}</small><b>${esc(me.name)}</b></span>${free ? '' : `<em>${ic('zap')} ${me.tokens}</em>`}</header>
+    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button><button class="say" id="say">Exprimez-vous…</button></header>
       <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : stat('discover', 'userPlus', fresh.length, 'Nouveaux')}</div>
       <div class="extras">${searchBox()}${extras}</div>
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? `<span><button data-step="-1" aria-label="Publicité précédente">${ic('left')}</button><button data-step="1" aria-label="Publicité suivante">${ic('right')}</button></span>` : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">${ic('flame')} Découvrir des profils</button><button class="btn full aid" data-go="help">${ic('help')} Assistance</button>
-      <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>${ic('megaphone')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || `<div class="newsline"><span>${ic('shield')}</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N'envoyez jamais d'argent.</small></div></div>`}</div></div>`, '<span></span>');
+      <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>${ic('megaphone')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || `<div class="newsline"><span>${ic('shield')}</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N'envoyez jamais d'argent.</small></div></div>`}</div>
+      <section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Soyez le premier à vous exprimer.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section></div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => { if (el.dataset.go === 'likes') hearts = 'them'; views[el.dataset.go](); });
     on('.fresh [data-card]', 'click', (_, el) => openCard(el.dataset.card));
+    on('#say', 'click', composer);
+    bindMore(posts);
     bindSearch();
     on('#pushask', 'click', async () => { await enablePush(); views.home(); });
     on('#where', 'submit', async (e, f) => {
@@ -619,7 +624,7 @@ const views = {
     const open = new Set([...app.querySelectorAll('details[data-tk][open]')].map((d) => d.dataset.tk));
     const card = (t) => `<details class="box ln" data-tk="${t.id}" ${open.has(String(t.id)) ? 'open' : ''}><summary><small>${label(t.subject)} · ${t.status === 'open' ? 'En cours' : 'Clôturée'}</small><span>${staff ? `${esc(t.name)}${t.vip ? vipBadge : ''}${t.guest ? ' (sans connexion)' : ''}` : esc(t.messages?.[0]?.body)}</span></summary>
       ${staff && t.contact ? `<p>Contact : <b>${esc(t.contact)}</b></p>` : ''}
-      <div class="thread">${(t.messages || []).map((m) => `<div class="msg ${m.staff === Boolean(staff) ? 'me' : ''}">${m.staff && !staff ? '<small>Assistance KISORA</small>' : ''}${esc(m.body)}</div>`).join('')}</div>
+      <div class="thread">${(t.messages || []).map((m) => `<div class="msg ${m.staff === Boolean(staff) ? 'me' : ''}">${m.staff && !staff ? '<small>KISORA ${certBadge}</small>' : ''}${esc(m.body)}</div>`).join('')}</div>
       ${t.status === 'open' && !t.guest ? `<form class="send" data-reply="${t.id}"><input name="t" placeholder="Votre réponse" maxlength="1000" required><button class="btn main">Envoyer</button></form>` : ''}
       ${staff && t.status === 'open' ? `<button class="btn sm" data-close="${t.id}">Clôturer la demande</button>` : ''}</details>`;
     if (asked !== turn) return;
@@ -640,7 +645,7 @@ const views = {
     const tabs = [['me', 'Profil'], ...(me.is_admin ? [['admin', 'Accueil'], ['ads', 'Annonces'], ['vipadm', 'VIP'], ['cast', 'Diffusion'], ['reports', 'Signal.']] : []), ...(me.is_admin && hasCert ? [['certif', 'Certif.']] : []), ...(me.is_owner ? [['team', 'Équipe']] : []), ...(me.is_owner ? [] : [['help', 'Assistance']])];
     // Certification : ma demande, la liste à traiter, l'équipe
     const asking = hasCert && !me.is_owner && accTab === 'me' && !me.certified;
-    const [url, reports, [myReq, gesture], [requests, reqPhotos, reqSelfies], team, sent, codes] = await Promise.all([
+    const [url, reports, [myReq, gesture], [requests, reqPhotos, reqSelfies], team, sent, codes, [posts, wall]] = await Promise.all([
       photoUrl(me.photo),
       me.is_admin ? rpc('admin_reports') : [],
       (async () => {
@@ -656,6 +661,10 @@ const views = {
       accTab === 'team' ? rpc('owner_members', { q: '' }) : [],
       accTab === 'cast' ? sb.from('broadcasts').select('*').order('id', { ascending: false }).then((r) => r.data || []) : [],
       accTab === 'vipadm' ? sb.from('invites').select('code,used_at,for_user').order('created_at', { ascending: false }).then((r) => r.data || []) : [],
+      (async () => {
+        const list = accTab === 'reports' && me.is_admin ? await soft('feed') : [];
+        return [list, await postCards(list)];
+      })(),
     ]);
     const person = (m) => `<div class="code"><span><b>${esc(m.name)}</b><small>${m.age} ans${m.city ? ` · ${esc(m.city)}` : ''}${m.is_admin ? ' · Admin adjoint' : ''}</small></span><button class="btn sm ${m.is_admin ? '' : 'main'}" data-adm="${m.id}" data-make="${m.is_admin ? 0 : 1}" data-name="${esc(m.name)}">${m.is_admin ? 'Retirer' : 'Nommer admin'}</button></div>`;
     const certBox = () => {
@@ -692,7 +701,7 @@ const views = {
         <label class="field">Ville (vide = toutes)<input name="city" maxlength="60"></label></div>
         <button class="btn main">Envoyer</button></form><p class="mut">Le message s'affiche 30 jours sur l'accueil des membres visés, avec une notification.</p></section>
         <section><h3>Messages envoyés</h3><div class="box">${sent.map((c) => `<div class="code"><span><b>${esc(c.title)}</b><small>${esc(c.city || c.country || 'Tous les membres')} · ${new Date(c.created_at).toLocaleDateString('fr-FR')}</small></span><button class="btn sm" data-uncast="${c.id}" aria-label="Supprimer">${ic('trash')}</button></div>`).join('') || '<p class="mut">Aucun message.</p>'}</div></section></div>`,
-      reports: () => `<h3>Signalements</h3>${reports.map((r) => `<div class="box report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Aucun signalement à traiter.</p>'}`,
+      reports: () => `<div class="modwall"><h3>Publications récentes</h3>${wall || '<p class="mut">Aucune publication.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</div><h3>Signalements</h3>${reports.map((r) => `<div class="box report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Aucun signalement à traiter.</p>'}`,
       ads: () => `<h3>Nouvelle annonce</h3><form id="ad"><div class="box">
         <label class="field">Type<select name="kind"><option value="ad">Publicité (À la une)</option><option value="news">Actualité KISORA</option><option value="vip">Événement VIP (réservé aux VIP)</option></select></label>
         <label class="field">Titre<input name="title" required maxlength="60" placeholder="Nom ou titre"></label>
@@ -887,6 +896,7 @@ const views = {
       if (error) return toast(error.message, 'help');
       await loadContent(); views.account();
     });
+    if (accTab === 'reports') bindMore(posts);
     on('[data-r]', 'click', async (_, el) => { await rpc('admin_resolve', { report: Number(el.dataset.r), ban: el.dataset.ban === '1' }); views.account(); });
   },
 };
@@ -898,15 +908,23 @@ const statBox = (i, n, label) => `<div class="kpi">${ic(i)}<b>${n}</b><small>${l
 const kpis = (list) => `<div class="kpis">${statBox('user', list.length, 'Membres inscrits')}${statBox('zap', list.filter((m) => m.online).length, 'En ligne maintenant')}${statBox('userPlus', list.filter(isNew).length, 'Nouveaux (7 jours)')}${statBox('crown', list.filter((m) => m.vip).length, 'VIP actifs')}</div>`;
 async function ownerHome() {
   const asked = turn;
-  const [members, tickets, certs, reports] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports')]);
+  const [members, tickets, certs, reports, flags] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list')]);
+  const voice = flags.find((f) => f.key === 'voice');
   const tile = (to, i, label, note = '') => `<button data-go="${to}">${ic(i)}<b>${label}</b><small>${note}</small></button>`;
   const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
   if (asked !== turn) return;
   shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
     ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
     ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
-    ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}</div>`, '<span></span>');
+    ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}
+    <h6>Fonctionnalités</h6><label class="box switch">${ic('mic')}<span><b>Notes vocales</b><small>${voice ? (voice.active ? 'Activées pour tous les membres' : 'Désactivées : bouton grisé chez les membres') : 'Exécutez publications.sql pour activer'}</small></span><input type="checkbox" id="voiceflag" role="switch" ${voice?.active ? 'checked' : ''} ${voice ? '' : 'disabled'}></label></div>`, '<span></span>');
   on('[data-go]', 'click', (_, el) => go(el.dataset.go));
+  on('#voiceflag', 'change', async (_, el) => {
+    const { error } = await sb.rpc('owner_set_flag', { k: 'voice', v: el.checked });
+    if (error) { el.checked = !el.checked; return toast(error.message, 'help'); }
+    toast(el.checked ? 'Notes vocales activées' : 'Notes vocales désactivées');
+    ownerHome();
+  });
 }
 
 let memFilter = 'all', memQuery = '', memOpen = null;
@@ -1023,6 +1041,172 @@ async function openCard(id) {
     toast(data ? `C'est un match avec ${p.name} !` : 'Coup de cœur envoyé', 'heart');
   });
 }
+// ---------- Publications ----------
+const since = (d) => {
+  const m = Math.floor((Date.now() - new Date(d)) / 60000);
+  return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.floor(m / 60)} h` : new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+};
+async function postCards(list) {
+  const [avatars, images, bmap] = await Promise.all([
+    Promise.all(list.map((x) => photoUrl(x.avatar))),
+    Promise.all(list.map((x) => (x.photo ? fileUrl('posts', x.photo) : ''))),
+    badges(list.map((x) => ({ id: x.author }))),
+  ]);
+  return list.map((x, i) => `<article class="post" data-post="${x.id}">
+    <button class="by" ${x.mine ? 'disabled' : `data-author="${x.author}"`}><span class="av" ${bg(avatars[i])}></span><span><b>${esc(x.name)}</b>${marks(bmap, x.author)}<small>${since(x.at)}</small></span></button>
+    ${x.body ? `<p class="pre">${esc(x.body)}</p>` : ''}${images[i] ? `<img src="${esc(images[i])}" alt="Photo" loading="lazy">` : ''}
+    <div class="acts"><button class="plike ${x.liked ? 'on' : ''}" aria-label="J'aime">${ic('heart')}<span>${x.likes || ''}</span></button>
+    ${x.mine || me.is_admin ? '<button class="link del">Supprimer</button>' : ''}${x.mine ? '' : '<button class="link flag">Signaler</button>'}</div></article>`).join('');
+}
+function bindPosts(root) {
+  root.querySelectorAll('.post:not([data-bound])').forEach((card) => {
+    card.dataset.bound = '1';
+    const post = Number(card.dataset.post);
+    card.querySelector('[data-author]')?.addEventListener('click', (e) => openCard(e.currentTarget.dataset.author));
+    card.querySelector('img')?.addEventListener('click', (e) => viewer(e.currentTarget.src));
+    card.querySelector('.plike').addEventListener('click', async (e) => {
+      const b = e.currentTarget, count = b.querySelector('span');
+      b.disabled = true;
+      const { data, error } = await sb.rpc('like_post', { post });
+      b.disabled = false;
+      if (error) return toast(error.message, 'help');
+      b.classList.toggle('on', data);
+      count.textContent = Math.max(0, Number(count.textContent || 0) + (data ? 1 : -1)) || '';
+    });
+    card.querySelector('.del')?.addEventListener('click', async () => {
+      if (!confirm('Supprimer cette publication ?')) return;
+      const { data, error } = await sb.rpc('delete_post', { post });
+      if (error) return toast(error.message, 'help');
+      if (data) await sb.storage.from('posts').remove([data]);
+      card.remove(); toast('Publication supprimée');
+    });
+    card.querySelector('.flag')?.addEventListener('click', async () => {
+      const why = prompt('Motif (ex. : demande d’argent, contenu choquant, faux profil)');
+      if (!why || why.length < 3) return;
+      const { error } = await sb.rpc('report_post', { post, why });
+      toast(error ? error.message : 'Signalement envoyé', error ? 'help' : 'check');
+    });
+  });
+}
+// Liste avec « Voir plus »
+function bindMore(list) {
+  let last = list.at(-1)?.id;
+  const more = $('#moreposts');
+  more?.addEventListener('click', async () => {
+    more.disabled = true;
+    const older = await soft('feed', { before: last });
+    const html = await postCards(older);
+    if (!more.isConnected) return;
+    more.insertAdjacentHTML('beforebegin', html);
+    bindPosts(app);
+    last = older.at(-1)?.id;
+    if (older.length < 15) more.remove(); else more.disabled = false;
+  });
+  bindPosts(app);
+}
+// Fenêtre d'écriture
+function composer() {
+  document.getElementById('sheet')?.remove();
+  const el = document.createElement('div');
+  el.id = 'sheet'; el.setAttribute('role', 'dialog');
+  el.innerHTML = `<article class="composer"><button class="close" aria-label="Fermer">${ic('x')}</button><div class="txt"><h2>Exprimez-vous</h2>
+    <textarea maxlength="500" rows="5" placeholder="Que voulez-vous partager ?"></textarea>
+    <div class="shot" hidden><img alt="Aperçu"><button class="link" type="button">Retirer la photo</button></div>
+    <p class="mut">Visible par les membres de KISORA. N'indiquez ni numéro ni demande d'argent.</p>
+    <div class="row"><button class="btn add" type="button">${ic('image')} Photo</button><button class="btn main send-post" type="button">Publier</button></div><input type="file" accept="image/*" hidden></div></article>`;
+  app.append(el);
+  const text = el.querySelector('textarea'), file = el.querySelector('input'), shot = el.querySelector('.shot');
+  let blob = null;
+  const drop = () => { if (blob) URL.revokeObjectURL(shot.querySelector('img').src); blob = null; shot.hidden = true; file.value = ''; };
+  el.addEventListener('click', (e) => { if (e.target.closest('.close')) el.remove(); });
+  el.querySelector('.add').addEventListener('click', () => file.click());
+  shot.querySelector('button').addEventListener('click', drop);
+  file.addEventListener('change', async () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    let small;
+    try { small = await shrink(chosen); } catch { drop(); return toast('Image illisible', 'help'); }
+    drop(); blob = small;
+    shot.querySelector('img').src = URL.createObjectURL(blob); shot.hidden = false;
+  });
+  el.querySelector('.send-post').addEventListener('click', async (e) => {
+    const b = e.currentTarget, txt = text.value.trim();
+    if (!txt && !blob) return toast('Écrivez quelque chose ou ajoutez une photo', 'help');
+    b.disabled = true;
+    let path = null;
+    if (blob) {
+      path = `${me.id}/${crypto.randomUUID()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+      const up = await sb.storage.from('posts').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
+      if (up.error) { b.disabled = false; return toast('Envoi impossible. Vérifiez votre connexion.', 'help'); }
+    }
+    const { error } = await sb.rpc('create_post', { txt, path });
+    if (error) { if (path) await sb.storage.from('posts').remove([path]); b.disabled = false; return toast(error.message, 'help'); }
+    drop(); el.remove(); toast('Publication partagée');
+    if (shown === 'home') { await views.home(); $('#posts')?.scrollIntoView({ behavior: 'smooth' }); }
+  });
+  text.focus();
+}
+
+// ---------- Note vocale ----------
+function voiceRecorder(peer, canTalk) {
+  const mic = $('#mic'), bar = $('.voicebar');
+  let on_ = false, rec = null, note = null, clock = null;
+  const state = (v) => { on_ = v; mic.classList.toggle('off', !v); mic.title = v ? 'Note vocale' : 'Bientôt disponible'; };
+  const reset = () => {
+    clearInterval(clock);
+    if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); }
+    rec?.stream.getTracks().forEach((t) => t.stop());
+    if (note) URL.revokeObjectURL(note.url);
+    rec = note = null; bar.hidden = true; bar.innerHTML = '';
+  };
+  const review = (blob) => {
+    note = { blob, url: URL.createObjectURL(blob) };
+    bar.innerHTML = `<audio controls src="${note.url}"></audio><button type="button" class="btn sm no">Annuler</button><button type="button" class="btn sm main ok">Envoyer</button>`;
+    bar.querySelector('.no').onclick = reset;
+    bar.querySelector('.ok').onclick = async (e) => {
+      const b = e.currentTarget, type = note.blob.type.split(';')[0];
+      b.disabled = true;
+      const path = `${me.id}/${peer}/${crypto.randomUUID()}.${{ 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' }[type] || 'webm'}`;
+      const up = await sb.storage.from('voice').upload(path, new Blob([note.blob], { type }), { contentType: type, cacheControl: '31536000' });
+      if (up.error) { b.disabled = false; return toast('Envoi impossible pour le moment', 'help'); }
+      const { error } = await sb.rpc('send_voice', { target: peer, path });
+      if (error) { await sb.storage.from('voice').remove([path]); b.disabled = false; return toast(error.message, 'help'); }
+      reset(); toast('Note vocale envoyée');
+    };
+  };
+  mic.addEventListener('click', async () => {
+    if (!on_) return toast('Notes vocales : bientôt disponible', 'clock');
+    if (!canTalk()) return toast('Possible après sa réponse ou un match', 'help');
+    if (rec || note) return;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Autorisez le micro pour enregistrer', 'help'); }
+    if (!mic.isConnected || rec) return stream.getTracks().forEach((t) => t.stop());
+    const chunks = [], began = Date.now();
+    try { rec = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }); } catch { stream.getTracks().forEach((t) => t.stop()); return toast('Enregistrement non pris en charge sur cet appareil', 'help'); }
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.onstop = () => {
+      clearInterval(clock);
+      stream.getTracks().forEach((t) => t.stop());
+      const type = rec.mimeType || chunks[0]?.type || 'audio/webm';
+      rec = null;
+      if (bar.isConnected && chunks.length) review(new Blob(chunks, { type }));
+    };
+    rec.start();
+    bar.hidden = false;
+    bar.innerHTML = `<i></i><span>0:00</span><button type="button" class="btn sm no">Annuler</button><button type="button" class="btn sm main ok">Terminer</button>`;
+    bar.querySelector('.no').onclick = reset;
+    bar.querySelector('.ok').onclick = () => rec?.stop();
+    clock = setInterval(() => {
+      const sec = Math.floor((Date.now() - began) / 1000);
+      if (!mic.isConnected) return reset();   // on a quitté la discussion : le micro s'éteint
+      bar.querySelector('span').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      if (sec >= 60) rec?.stop();
+    }, 250);
+  });
+  state(false);
+  return state;
+}
+
 const convItems = (list, urls, current, bmap) => list.map((p, i) => `<button class="card item ${p.id === current ? 'sel' : ''}" data-i="${i}"><span class="av" ${bg(urls[i])}></span><span><b>${esc(p.name)}</b>${marks(bmap, p.id)} ${p.urgent ? '<span class="tag">Urgent</span>' : ''}<br><span class="mut">${esc((p.last || 'Nouveau match, dites bonjour').slice(0, 60))}</span></span></button>`).join('') || '<p class="mut">Aucune conversation pour le moment.</p>';
 const openOnClick = (list) => on('[data-i]', 'click', (_, el) => { const p = list[el.dataset.i]; chat(p.id, p.name); });
 async function sideList(box, current) {
@@ -1033,13 +1217,14 @@ async function sideList(box, current) {
   openOnClick(list);
 }
 
-// Photos des messages : lien privé, gardé 50 minutes pour ne pas retélécharger
-function chatUrl(path) {
-  let hit = signed.get(`chat:${path}`);
+// Fichiers privés : lien gardé 50 minutes pour ne pas retélécharger
+function fileUrl(bucket, path) {
+  const key = `${bucket}:${path}`;
+  let hit = signed.get(key);
   if (!hit || Date.now() - hit.at > 3000000) {
-    hit = { at: Date.now(), url: sb.storage.from('chat').createSignedUrl(path, 3600).then(({ data }) => data?.signedUrl || '') };
-    signed.set(`chat:${path}`, hit);
-    hit.url.then((u) => { if (!u) signed.delete(`chat:${path}`); }, () => signed.delete(`chat:${path}`));
+    hit = { at: Date.now(), url: sb.storage.from(bucket).createSignedUrl(path, 3600).then(({ data }) => data?.signedUrl || '') };
+    signed.set(key, hit);
+    hit.url.then((u) => { if (!u) signed.delete(key); }, () => signed.delete(key));
   }
   return hit.url;
 }
@@ -1054,8 +1239,9 @@ async function chat(id, name) {
   const pc = isPC();
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
   <div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
-  <form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">${ic('image')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
-  <p class="mut">${me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
+  <div class="voicebar" hidden></div>
+  <form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">${ic('image')}</button><input type="file" id="file" accept="image/*" hidden><button type="button" class="btn pic off" id="mic" aria-label="Note vocale">${ic('mic')}</button><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
+  <p class="mut">${me.is_owner ? 'Vous écrivez en tant que KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
@@ -1066,13 +1252,16 @@ async function chat(id, name) {
   });
   const box = $('.chat');
   let last = '', photoOk = false, ready = null;
+  const voiceState = voiceRecorder(id, () => photoOk);
   const load = async () => {
+    voiceState((await soft('flags_list')).some((f) => f.key === 'voice' && f.active));
     const msgs = await rpc('thread', { other: id });
     if (msgs.some((m) => m.from_id === id)) photoOk = true;
-    const urls = await Promise.all(msgs.map((m) => (m.photo ? chatUrl(m.photo) : '')));
-    const html = msgs.map((m, i) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}">${m.urgent ? ic('zap') + ' ' : ''}${m.photo
-      ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : esc(m.body)}</div>`).join('');
-    if (html === last || !box.isConnected) return;
+    const urls = await Promise.all(msgs.map((m) => (m.photo ? fileUrl('chat', m.photo) : m.audio ? fileUrl('voice', m.audio) : '')));
+    const html = msgs.map((m, i) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}">${m.urgent ? ic('zap') + ' ' : ''}${m.photo
+      ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : m.audio ? (urls[i] ? `<audio controls preload="none" src="${esc(urls[i])}"></audio>` : 'Note vocale indisponible') : esc(m.body)}</div>`).join('');
+    // on ne coupe pas une note vocale en cours d'écoute
+    if (html === last || !box.isConnected || [...box.querySelectorAll('audio')].some((a) => !a.paused)) return;
     box.innerHTML = last = html;
     const bottom = () => { box.scrollTop = box.scrollHeight; };
     bottom();
@@ -1157,11 +1346,19 @@ async function start() {
     toast(res.status === 'paid' ? 'Paiement confirmé, merci !' : 'Paiement non confirmé pour le moment.');
     return views.offers();
   }
-  const hour = new Date().getHours();
   shell('home', me.is_owner ? '<div class="acc board"><h2>Tableau de bord</h2><div class="skel"></div><div class="skel tall"></div></div>'
-    : `<div class="home"><header class="hello"><span class="av"></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'}</small><b>${esc(me.name)}</b></span></header><div class="skel"></div><div class="skel tall"></div></div>`, me.is_owner ? '<span></span>' : undefined);
+    : `<div class="home"><header class="hello compose"><span class="av"></span><span class="say">Exprimez-vous…</span></header><div class="skel"></div><div class="skel tall"></div></div>`, me.is_owner ? '<span></span>' : undefined);
   views.home();
 }
+let lastY = 0;
+addEventListener('scroll', () => {
+  const nav = app.querySelector(':scope > nav'), y = Math.max(0, scrollY);
+  if (!nav || isPC()) { lastY = y; return; }
+  if (y < 60 || y < lastY - 6) nav.classList.remove('away');
+  else if (y > lastY + 6) nav.classList.add('away');
+  else return;   // petit mouvement : on attend qu'il se confirme
+  lastY = y;
+}, { passive: true });
 let swipe = null;
 const sideways = (el) => {
   for (; el && el !== app; el = el.parentElement) {
