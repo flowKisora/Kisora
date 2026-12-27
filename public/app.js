@@ -34,6 +34,15 @@ const sb = window.supabase && window.supabase.createClient(cfg.SUPABASE_URL, cfg
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
+app.addEventListener('click', (e) => {
+  const menu = app.querySelector('#chat-menu');
+  if (!menu) return;
+  if (e.target.closest('#chat-menu-toggle')) return;
+  if (!e.target.closest('#chat-menu')) {
+    menu.hidden = true;
+    app.querySelector('#chat-menu-toggle')?.setAttribute('aria-expanded', 'false');
+  }
+});
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
 let me = null, timer = null, free = false, accTab = 'me', turn = 0, hearts = 'mine';
 
@@ -385,14 +394,45 @@ function enter(key) {
   });
 }
 
+let chatViewportCleanup = null;
+function stopChatViewport() {
+  if (chatViewportCleanup) chatViewportCleanup();
+  chatViewportCleanup = null;
+  document.documentElement.style.removeProperty('--chat-viewport-height');
+  document.documentElement.style.removeProperty('--chat-viewport-top');
+}
+function startChatViewport() {
+  stopChatViewport();
+  const viewport = window.visualViewport;
+  const update = () => {
+    const box = app.querySelector('.chat');
+    const nearBottom = box && box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    document.documentElement.style.setProperty('--chat-viewport-height', (viewport?.height || window.innerHeight) + 'px');
+    document.documentElement.style.setProperty('--chat-viewport-top', (viewport?.offsetTop || 0) + 'px');
+    if (nearBottom) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
+  };
+  update();
+  viewport?.addEventListener('resize', update);
+  viewport?.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  chatViewportCleanup = () => {
+    viewport?.removeEventListener('resize', update);
+    viewport?.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+  };
+}
 function shell(tab, html, head, key) {
   clearInterval(timer);
   const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => (!free || id !== 'offers') && (id !== 'vip' || vipVisible()));
   const current = tab === 'account' ? accTab : tab;
+  const inChat = Boolean(key && key.startsWith('chat:'));
+  const chatMenu = inChat ? `<div class="chat-menu-wrap"><button type="button" class="chat-menu-toggle" id="chat-menu-toggle" aria-label="Options de la conversation" aria-haspopup="menu" aria-expanded="false">⋮</button><div class="chat-menu" id="chat-menu" role="menu" hidden><button type="button" role="menuitem" data-chat-action="report">Signaler</button><button type="button" role="menuitem" data-chat-action="block">Bloquer</button></div></div>` : '';
+  const top = `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span>${chatMenu}</div>`;
   const side = me.is_owner ? `<aside class="side">${logo()}${SIDE.map(([group, items]) => `<h6>${group}</h6>${items.map(([id, label, i]) => `<button data-side="${id}" class="${id === current ? 'on' : ''}">${ic(i)} ${label}</button>`).join('')}`).join('')}</aside>` : '';
-  app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : `<div class="top">${logo()}<span class="mut">${free || me.is_owner ? '' : `${me.tokens} jeton(s) · ${tier() ? tier().toUpperCase() : 'sans abonnement'}`}</span></div>`}${html}
+  app.innerHTML = `${head ? `<div class="brand">${logo()}</div>` + head : top}${html}
   ${side}<nav>${tabs.map(([id, l, i]) => `<button data-tab="${id}" class="${id === (me.is_owner && tab === 'account' && accTab !== 'me' ? 'home' : tab) ? 'on' : ''}"><i>${ic(i)}</i>${l}</button>`).join('')}</nav>`;
   document.body.classList.toggle('in-chat', Boolean(key && key.startsWith('chat:')));
+  if (inChat) startChatViewport(); else stopChatViewport();
   document.body.classList.toggle('owner', me.is_owner === true);
   on('[data-tab]', 'click', (_, el) => { if (el.dataset.tab === tab) wipe(); if (el.dataset.tab === 'account' && me.is_owner) accTab = 'me'; views[el.dataset.tab](); });
   on('[data-side]', 'click', (_, el) => go(el.dataset.side));
@@ -1302,7 +1342,7 @@ function firstHint() {
 }
 async function chat(id, name) {
   const pc = isPC();
-  shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
+  shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row chat-peer-row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3></div>
   <div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
   <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
@@ -1313,7 +1353,7 @@ async function chat(id, name) {
     if (!peer.isConnected) return;
     peer.insertAdjacentHTML('beforeend', marks(map, id));
     // On ne signale ni ne bloque l'équipe KISORA
-    if (map.get(id)?.support) app.querySelectorAll('#rep,#blk').forEach((b) => b.remove());
+    if (map.get(id)?.support) app.querySelector('.chat-menu-wrap')?.remove();
   });
   const box = $('.chat');
   let last = '', photoOk = false, ready = null;
@@ -1392,8 +1432,28 @@ async function chat(id, name) {
     }
     f.reset(); syncChatComposer(); await reload(); load();
   });
-  on('#rep', 'click', async () => { const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)'); if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); } });
-  on('#blk', 'click', async () => { if (confirm(`Bloquer ${name} ?`)) { await rpc('block_user', { target: id }); views.chats(); } });
+  on('#chat-menu-toggle', 'click', (_, el) => {
+    const menu = $('#chat-menu');
+    menu.hidden = !menu.hidden;
+    el.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  on('[data-chat-action="report"]', 'click', async () => {
+    $('#chat-menu').hidden = true;
+    $('#chat-menu-toggle')?.setAttribute('aria-expanded', 'false');
+    const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)');
+    if (why && why.trim().length > 2) {
+      await rpc('report_user', { target: id, why: why.trim() });
+      toast('Signalement envoyé');
+    }
+  });
+  on('[data-chat-action="block"]', 'click', async () => {
+    $('#chat-menu').hidden = true;
+    $('#chat-menu-toggle')?.setAttribute('aria-expanded', 'false');
+    if (confirm(`Bloquer ${name} ?`)) {
+      await rpc('block_user', { target: id });
+      views.chats();
+    }
+  });
 }
 
 async function buy(el) {

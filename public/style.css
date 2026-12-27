@@ -543,3 +543,25 @@ body.in-chat #app{
   .in-chat #app>.top{margin-bottom:2px}
   .in-chat #app>.chat{min-height:0}
 }
+
+/* En-tête de conversation : trois points dans l'en-tête KISORA */
+.in-chat #app>.top{position:relative;margin-bottom:4px}
+.in-chat #app>.chat-peer-row{margin-top:12px}
+.in-chat .inbox section>.chat-peer-row{margin-top:12px}
+.chat-menu-wrap{position:relative;flex:0 0 auto;margin-left:8px}
+.chat-menu-toggle{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--txt);font-size:1.65rem;line-height:1;cursor:pointer}
+.chat-menu-toggle:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+.chat-menu{position:absolute;z-index:60;top:calc(100% + 5px);right:0;min-width:152px;padding:6px;border:1px solid var(--line);border-radius:14px;background:#24152f;box-shadow:0 10px 28px #0007}
+.chat-menu[hidden]{display:none}
+.chat-menu button{display:block;width:100%;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--txt);text-align:left;font:500 .86rem Manrope,sans-serif;cursor:pointer}
+.chat-menu button:active,.chat-menu button:hover{background:#ffffff12}
+
+/* Clavier mobile : adapter la hauteur à la zone réellement visible */
+@media(max-width:999px){
+  body.in-chat #app{
+    position:fixed;left:0;right:0;top:var(--chat-viewport-top,0px);bottom:auto;
+    width:100%;height:var(--chat-viewport-height,100dvh);
+    max-height:var(--chat-viewport-height,100dvh);min-height:0;
+    padding-top:calc(10px + env(safe-area-inset-top));
+  }
+}
