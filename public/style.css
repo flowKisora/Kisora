@@ -625,7 +625,7 @@ body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
 .post .acts{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin-top:12px}
 .post .plike{flex:none;gap:6px;margin-right:0;padding:7px 9px;border-radius:999px}
 .post .write-post{
-  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  display:inline-flex!important;visibility:visible!important;opacity:1!important;flex:0 0 auto;align-items:center;justify-content:center;gap:7px;
   min-height:34px;padding:6px 12px;border:1px solid var(--line);
   border-radius:999px;background:#ffffff0b;color:var(--txt);
   font:600 .78rem Manrope,sans-serif;cursor:pointer;

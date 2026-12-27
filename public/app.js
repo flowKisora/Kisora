@@ -1108,7 +1108,7 @@ async function postCards(list) {
     badges(list.map((x) => ({ id: x.author }))),
   ]);
   return list.map((x, i) => {
-    const own = Boolean(x.mine) || String(x.author) === String(me.id);
+    const own = String(x.author) === String(me.id);
     const canDelete = own || Boolean(me.is_admin);
     return `<article class="post" data-post="${x.id}">
       <div class="post-head">
