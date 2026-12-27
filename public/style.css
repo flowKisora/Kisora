@@ -565,3 +565,20 @@ body.in-chat #app{
     padding-top:calc(10px + env(safe-area-inset-top));
   }
 }
+
+
+/* Ajustement définitif : le cadran touche le bord inférieur visible */
+@media(max-width:999px){
+  body.in-chat #app{
+    top:var(--chat-viewport-top,0px);
+    bottom:var(--chat-viewport-bottom,0px);
+    height:auto;
+    max-height:none;
+    padding-bottom:0!important;
+  }
+}
+body.in-chat #app{padding-bottom:0!important}
+.in-chat #app>form.send{margin-bottom:0!important}
+.in-chat #app>.note{margin-bottom:4px}
+.in-chat .inbox section>form.send{margin-bottom:0!important}
+

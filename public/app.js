@@ -400,6 +400,7 @@ function stopChatViewport() {
   chatViewportCleanup = null;
   document.documentElement.style.removeProperty('--chat-viewport-height');
   document.documentElement.style.removeProperty('--chat-viewport-top');
+  document.documentElement.style.removeProperty('--chat-viewport-bottom');
 }
 function startChatViewport() {
   stopChatViewport();
@@ -407,18 +408,24 @@ function startChatViewport() {
   const update = () => {
     const box = app.querySelector('.chat');
     const nearBottom = box && box.scrollHeight - box.scrollTop - box.clientHeight < 90;
-    document.documentElement.style.setProperty('--chat-viewport-height', (viewport?.height || window.innerHeight) + 'px');
-    document.documentElement.style.setProperty('--chat-viewport-top', (viewport?.offsetTop || 0) + 'px');
+    const layoutHeight = window.innerHeight || document.documentElement.clientHeight;
+    const visibleHeight = viewport?.height || layoutHeight;
+    const visibleTop = viewport?.offsetTop || 0;
+    const bottomInset = Math.max(0, layoutHeight - visibleTop - visibleHeight);
+    document.documentElement.style.setProperty('--chat-viewport-top', visibleTop + 'px');
+    document.documentElement.style.setProperty('--chat-viewport-bottom', bottomInset + 'px');
     if (nearBottom) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
   };
   update();
   viewport?.addEventListener('resize', update);
   viewport?.addEventListener('scroll', update);
   window.addEventListener('resize', update);
+  window.addEventListener('orientationchange', update);
   chatViewportCleanup = () => {
     viewport?.removeEventListener('resize', update);
     viewport?.removeEventListener('scroll', update);
     window.removeEventListener('resize', update);
+    window.removeEventListener('orientationchange', update);
   };
 }
 function shell(tab, html, head, key) {
@@ -1343,10 +1350,11 @@ function firstHint() {
 async function chat(id, name) {
   const pc = isPC();
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row chat-peer-row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3></div>
-  <div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
+  <div class="chat"></div>
+  <p class="note" ${firstHint() ? '' : 'hidden'}>${me.is_owner ? 'Vous écrivez en tant que KISORA.' : quotaText()}</p><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
   <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
-  <p class="note" ${firstHint() ? '' : 'hidden'}>${me.is_owner ? 'Vous écrivez en tant que KISORA.' : quotaText()}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
+${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
