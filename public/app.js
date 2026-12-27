@@ -1475,7 +1475,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     if (payload.typing === true) peerTypingTimer = setTimeout(() => { typingIndicator.hidden = true; }, 3500);
   }).subscribe((status) => { typingReady = status === 'SUBSCRIBED'; });
   const signalTyping = (typing) => {
-    if (!typingReady) return;
+    if (!typingReady || !typingChannel) return;
     typingChannel.send({ type: 'broadcast', event: 'typing', payload: { from: me.id, typing } }).catch(() => {});
   };
   const stopTyping = () => {
