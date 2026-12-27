@@ -556,34 +556,38 @@ body.in-chat #app{
 .chat-menu button{display:block;width:100%;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:var(--txt);text-align:left;font:500 .86rem Manrope,sans-serif;cursor:pointer}
 .chat-menu button:active,.chat-menu button:hover{background:#ffffff12}
 
-/* Clavier mobile : adapter la hauteur à la zone réellement visible */
+/* Clavier mobile : la discussion occupe la zone visible, la saisie se pose sur le clavier */
+body.in-chat #app{padding-bottom:22px}
+.in-chat #app>form.send,.in-chat .inbox section>form.send{margin-bottom:0}
+.in-chat #app>.note,.in-chat .inbox section>.note{margin:5px auto 6px}
 @media(max-width:999px){
+  html:has(body.in-chat){overflow:hidden}
   body.in-chat #app{
-    position:fixed;left:0;right:0;top:var(--chat-viewport-top,0px);bottom:auto;
-    width:100%;height:var(--chat-viewport-height,100dvh);
-    max-height:var(--chat-viewport-height,100dvh);min-height:0;
-    padding-top:calc(10px + env(safe-area-inset-top));
-  }
-}
-
-
-/* Ajustement définitif : le cadran touche le bord inférieur visible */
-@media(max-width:999px){
-  body.in-chat #app{
+    position:fixed;left:0;right:0;bottom:auto;margin:0 auto;
     top:var(--chat-viewport-top,0px);
-    bottom:var(--chat-viewport-bottom,0px);
-    height:auto;
-    max-height:none;
-    padding-bottom:0!important;
+    height:var(--chat-viewport-height,100dvh);max-height:none;min-height:0;
+    padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
   }
+  body.in-chat.kb #app{padding-bottom:4px}
+  body.in-chat.kb .chat{margin:4px 0}
+  body.in-chat.kb .chat-peer-row{margin-top:2px}
+  body.in-chat.kb .note:not(.warn){display:none}
+  body.in-chat.kb #toast{display:none}
 }
-body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
-.in-chat #app>form.send{margin-bottom:0!important}
-.in-chat #app>.note{margin:5px auto 6px}
-.in-chat .inbox section>form.send{margin-bottom:0!important}
-.in-chat .inbox section>.note{margin:5px auto 6px}
 
-
+/* Répondre à un message */
+.chat .msg{position:relative;touch-action:pan-y;transition:transform .18s,box-shadow .2s;flex:0 0 auto}
+.msg.ready{box-shadow:0 0 0 2px var(--a)}
+.msg.flash{box-shadow:0 0 0 3px var(--b)}
+.quote{display:block;width:100%;max-width:240px;margin:0 0 5px;padding:4px 9px;border:0;border-left:3px solid var(--a);border-radius:8px;background:#0003;color:inherit;text-align:left;font:400 .76rem/1.35 Manrope,sans-serif;cursor:pointer}
+.msg.me .quote{border-left-color:#1b0712;background:#ffffff40}
+.quote b,.quote span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.replybar{display:flex;flex:0 0 auto;align-items:center;gap:10px;margin:0 0 6px;padding:6px 8px 6px 12px;border-left:3px solid var(--a);border-radius:12px;background:#ffffff0f}
+.replybar[hidden]{display:none}
+.replybar span{flex:1;min-width:0}
+.replybar b,.replybar small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.replybar b{font-size:.74rem;color:var(--a)}.replybar small{font-size:.76rem;color:var(--mut)}
+.replybar button{display:grid;place-items:center;flex:0 0 30px;height:30px;border:0;border-radius:50%;background:none;color:var(--mut);cursor:pointer}
 
 /* Publications : présentation ouverte, actions discrètes et photos soignées */
 #posts .post{
@@ -634,7 +638,7 @@ body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
 .post .write-post:hover,.post .write-post:focus-visible{background:#ffffff18;border-color:#ffffff35}
 .post .acts .flag{margin-left:auto}
 @media(max-width:520px){
-  #posts .post{padding:14px 0 18px}
+  #posts .post{padding:14px 14px 16px}
   #posts .post>img{max-height:65vh;border-radius:15px}
   .post .acts{gap:8px}
   .post .write-post{padding:6px 10px}
