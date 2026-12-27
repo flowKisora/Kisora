@@ -963,7 +963,8 @@ const statBox = (i, n, label) => `<div class="kpi">${ic(i)}<b>${n}</b><small>${l
 const kpis = (list) => `<div class="kpis">${statBox('user', list.length, 'Membres inscrits')}${statBox('zap', list.filter((m) => m.online).length, 'En ligne maintenant')}${statBox('userPlus', list.filter(isNew).length, 'Nouveaux (7 jours)')}${statBox('crown', list.filter((m) => m.vip).length, 'VIP actifs')}</div>`;
 async function ownerHome() {
   const asked = turn;
-  const [members, tickets, certs, reports, flags] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list')]);
+  const [members, tickets, certs, reports, flags, posts] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list'), soft('feed')]);
+  const wall = await postCards(posts);
   const voice = flags.find((f) => f.key === 'voice');
   const tile = (to, i, label, note = '') => `<button data-go="${to}">${ic(i)}<b>${label}</b><small>${note}</small></button>`;
   const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
@@ -972,8 +973,10 @@ async function ownerHome() {
     ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
     ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
     ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}
-    <h6>Fonctionnalités</h6><label class="box switch">${ic('mic')}<span><b>Notes vocales</b><small>${voice ? (voice.active ? 'Activées pour tous les membres' : 'Désactivées : bouton grisé chez les membres') : 'Exécutez publications.sql pour activer'}</small></span><input type="checkbox" id="voiceflag" role="switch" ${voice?.active ? 'checked' : ''} ${voice ? '' : 'disabled'}></label></div>`, '<span></span>');
+    <h6>Fonctionnalités</h6><label class="box switch">${ic('mic')}<span><b>Notes vocales</b><small>${voice ? (voice.active ? 'Activées pour tous les membres' : 'Désactivées : bouton grisé chez les membres') : 'Exécutez publications.sql pour activer'}</small></span><input type="checkbox" id="voiceflag" role="switch" ${voice?.active ? 'checked' : ''} ${voice ? '' : 'disabled'}></label>
+    <section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Aucune publication pour le moment.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section></div>`, '<span></span>');
   on('[data-go]', 'click', (_, el) => go(el.dataset.go));
+  bindMore(posts);
   on('#voiceflag', 'change', async (_, el) => {
     const { error } = await sb.rpc('owner_set_flag', { k: 'voice', v: el.checked });
     if (error) { el.checked = !el.checked; return toast(error.message, 'help'); }
@@ -1108,7 +1111,7 @@ async function postCards(list) {
     badges(list.map((x) => ({ id: x.author }))),
   ]);
   return list.map((x, i) => {
-    const own = String(x.author) === String(me.id);
+    const own = x.mine === true || String(x.author) === String(me.id);
     const canDelete = own || Boolean(me.is_admin);
     return `<article class="post" data-post="${x.id}">
       <div class="post-head">
