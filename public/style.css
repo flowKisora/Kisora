@@ -577,7 +577,7 @@ body.in-chat #app{
     padding-bottom:0!important;
   }
 }
-body.in-chat #app{padding-bottom:0!important}
+body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,16px)!important}
 .in-chat #app>form.send{margin-bottom:0!important}
 .in-chat #app>.note{margin-bottom:4px}
 .in-chat .inbox section>form.send{margin-bottom:0!important}

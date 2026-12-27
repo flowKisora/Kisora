@@ -401,6 +401,7 @@ function stopChatViewport() {
   document.documentElement.style.removeProperty('--chat-viewport-height');
   document.documentElement.style.removeProperty('--chat-viewport-top');
   document.documentElement.style.removeProperty('--chat-viewport-bottom');
+  document.documentElement.style.removeProperty('--chat-composer-rest-gap');
 }
 function startChatViewport() {
   stopChatViewport();
@@ -412,8 +413,11 @@ function startChatViewport() {
     const visibleHeight = viewport?.height || layoutHeight;
     const visibleTop = viewport?.offsetTop || 0;
     const bottomInset = Math.max(0, layoutHeight - visibleTop - visibleHeight);
+    const mobileChat = window.matchMedia('(max-width: 999px)').matches;
+    const restGap = mobileChat && bottomInset < 2 ? 16 : 0;
     document.documentElement.style.setProperty('--chat-viewport-top', visibleTop + 'px');
     document.documentElement.style.setProperty('--chat-viewport-bottom', bottomInset + 'px');
+    document.documentElement.style.setProperty('--chat-composer-rest-gap', restGap + 'px');
     if (nearBottom) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
   };
   update();
