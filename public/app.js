@@ -414,11 +414,13 @@ function startChatViewport() {
     const visibleTop = viewport?.offsetTop || 0;
     const bottomInset = Math.max(0, layoutHeight - visibleTop - visibleHeight);
     const mobileChat = window.matchMedia('(max-width: 999px)').matches;
-    const restGap = 'calc(12px + env(safe-area-inset-bottom))';
+    const restGap = mobileChat
+      ? 'calc(16px + env(safe-area-inset-bottom))'
+      : '22px';
     document.documentElement.style.setProperty('--chat-viewport-top', visibleTop + 'px');
     document.documentElement.style.setProperty('--chat-viewport-bottom', bottomInset + 'px');
     document.documentElement.style.setProperty('--chat-composer-rest-gap',
-      mobileChat && bottomInset < 2 ? restGap : '0px');
+      mobileChat ? (bottomInset < 2 ? restGap : '0px') : restGap);
     if (nearBottom) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
   };
   update();
