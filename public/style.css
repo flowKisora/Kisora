@@ -597,8 +597,8 @@ body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
 }
 #posts .post:last-child{border-bottom:0}
 .post-head{display:flex;align-items:center;gap:8px;min-width:0}
-.post-head .by{flex:1;min-width:0}
-.post-menu-wrap{position:relative;z-index:3;flex:0 0 32px;align-self:flex-start}
+.post-head .by{order:1;flex:1;min-width:0}
+.post-menu-wrap{order:2;position:relative;z-index:3;flex:0 0 32px;align-self:flex-start;margin-left:auto}
 .post-menu-toggle{
   display:grid;place-items:center;width:32px;height:36px;padding:0;
   border:0;border-radius:50%;background:transparent;color:var(--mut);
@@ -606,7 +606,7 @@ body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
 }
 .post-menu-toggle:hover,.post-menu-toggle:focus-visible{background:#ffffff12;color:var(--txt)}
 .post-menu{
-  position:absolute;top:34px;left:0;min-width:150px;padding:5px;
+  position:absolute;top:34px;left:auto;right:0;min-width:150px;padding:5px;
   border:1px solid var(--line);border-radius:13px;background:#24152f;
   box-shadow:0 10px 26px #0007;
 }
