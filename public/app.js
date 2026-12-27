@@ -1355,9 +1355,10 @@ async function chat(id, name) {
   const pc = isPC();
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row chat-peer-row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3></div>
   <div class="chat"></div>
-  <p class="note" ${firstHint() ? '' : 'hidden'}>${me.is_owner ? 'Vous écrivez en tant que KISORA.' : quotaText()}</p><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
+  <div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
   <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
+  <p class="note" hidden></p>
 ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
