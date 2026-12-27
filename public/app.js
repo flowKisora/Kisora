@@ -45,6 +45,7 @@ app.addEventListener('click', (e) => {
 });
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
 let me = null, timer = null, free = false, accTab = 'me', turn = 0, hearts = 'mine';
+let typingChannel = null;
 
 // Pastille discrète : kind = 'check' (succès), 'help' (problème), 'clock' (en cours), 'heart' (match)
 function toast(t, kind = 'check') {
@@ -437,6 +438,7 @@ function startChatViewport() {
 }
 function shell(tab, html, head, key) {
   clearInterval(timer);
+  if (typingChannel) { typingChannel.unsubscribe(); typingChannel = null; }
   const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => (!free || id !== 'offers') && (id !== 'vip' || vipVisible()));
   const current = tab === 'account' ? accTab : tab;
   const inChat = Boolean(key && key.startsWith('chat:'));
@@ -1398,6 +1400,7 @@ async function chat(id, name) {
   const pc = isPC();
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row chat-peer-row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3></div>
   <div class="chat"></div>
+  <div class="typing-indicator" id="typing-indicator" hidden aria-live="polite"><span class="typing-bubble"><i></i><i></i><i></i></span><span class="typing-label">${esc(name)} écrit…</span></div>
   <div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
   <p class="note" hidden></p>
@@ -1462,6 +1465,23 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   sb.rpc('can_photo', { target: id }).then((r) => { if (r.data === true) photoOk = true; });
   await load();
   if (!box.isConnected) return;
+  typingChannel = sb.channel(`kisora-typing:${[me.id, id].sort().join(':')}`, { config: { broadcast: { self: false } } });
+  let peerTypingTimer = null, typingIdleTimer = null, typingLastSent = 0, typingActive = false, typingReady = false;
+  const typingIndicator = $('#typing-indicator');
+  typingChannel.on('broadcast', { event: 'typing' }, ({ payload }) => {
+    if (payload?.from !== id || !typingIndicator?.isConnected) return;
+    clearTimeout(peerTypingTimer);
+    typingIndicator.hidden = payload.typing !== true;
+    if (payload.typing === true) peerTypingTimer = setTimeout(() => { typingIndicator.hidden = true; }, 3500);
+  }).subscribe((status) => { typingReady = status === 'SUBSCRIBED'; });
+  const signalTyping = (typing) => {
+    if (!typingReady) return;
+    typingChannel.send({ type: 'broadcast', event: 'typing', payload: { from: me.id, typing } }).catch(() => {});
+  };
+  const stopTyping = () => {
+    clearTimeout(typingIdleTimer);
+    if (typingActive) { typingActive = false; signalTyping(false); }
+  };
   timer = setInterval(load, 5000);
   on('#back', 'click', () => views.chats());
   const messageField = $('input[name=t]'), sendMessageButton = $('#sendmsg'), voiceButton = $('#mic');
@@ -1470,7 +1490,15 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     sendMessageButton.hidden = !writing;
     voiceButton.hidden = writing;
   };
-  messageField.addEventListener('input', syncChatComposer);
+  messageField.addEventListener('input', () => {
+    syncChatComposer();
+    if (messageField.value.trim()) {
+      const now = Date.now();
+      if (!typingActive || now - typingLastSent > 1800) { typingActive = true; typingLastSent = now; signalTyping(true); }
+      clearTimeout(typingIdleTimer);
+      typingIdleTimer = setTimeout(stopTyping, 1800);
+    } else stopTyping();
+  });
   syncChatComposer();
   on('form.send', 'submit', async (e, f) => {
     e.preventDefault();
@@ -1486,6 +1514,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
       }
       return toast(error.message, 'help');
     }
+    stopTyping();
     f.reset(); syncChatComposer(); await reload(); load();
   });
   on('#chat-menu-toggle', 'click', (_, el) => {
