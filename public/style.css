@@ -587,15 +587,14 @@ body.in-chat #app{padding-bottom:var(--chat-composer-rest-gap,22px)!important}
 
 /* Publications : présentation ouverte, actions discrètes et photos soignées */
 #posts .post{
-  background:transparent;
+  background:var(--card);
   border:0;
-  border-bottom:1px solid var(--line);
-  border-radius:0;
+  border-radius:18px;
   box-shadow:none;
-  padding:16px 0 20px;
-  margin:0 0 4px;
+  padding:16px;
+  margin:0 0 14px;
 }
-#posts .post:last-child{border-bottom:0}
+#posts .post:last-child{margin-bottom:0}
 .post-head{display:flex;align-items:center;gap:8px;min-width:0}
 .post-head .by{order:1;flex:1;min-width:0}
 .post-menu-wrap{order:2;position:relative;z-index:3;flex:0 0 32px;align-self:flex-start;margin-left:auto}
