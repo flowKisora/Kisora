@@ -1285,13 +1285,27 @@ function viewer(src) {
   el.append(img); el.onclick = () => el.remove();
   app.append(el);
 }
+// Rappel affiché une seule fois par compte sur cet appareil.
+const quotaText = () => `${free ? `Sans match : un seul message tant que la personne ne répond pas, ${isVip() ? 10 : 3} par jour.` : 'Sans match, votre premier message coûte 1 jeton.'} N'envoyez jamais d'argent à un membre.`;
+const hintedAccounts = new Set();
+function firstHint() {
+  const key = `kisora-hint-${me.id}`;
+  try {
+    if (localStorage.getItem(key)) return false;
+    localStorage.setItem(key, '1');
+  } catch {
+    if (hintedAccounts.has(key)) return false;
+    hintedAccounts.add(key);
+  }
+  return true;
+}
 async function chat(id, name) {
   const pc = isPC();
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
   <div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
   <form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">${ic('image')}</button><input type="file" id="file" accept="image/*" hidden><button type="button" class="btn pic off" id="mic" aria-label="Note vocale">${ic('mic')}</button><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
-  <p class="mut">${me.is_owner ? 'Vous écrivez en tant que KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
+  <p class="note" ${firstHint() ? '' : 'hidden'}>${me.is_owner ? 'Vous écrivez en tant que KISORA.' : quotaText()}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
@@ -1355,7 +1369,18 @@ async function chat(id, name) {
   on('#back', 'click', () => views.chats());
   on('form.send', 'submit', async (e, f) => {
     e.preventDefault();
-    await rpc('send_message', { target: id, txt: f.t.value });
+    const { error } = await sb.rpc('send_message', { target: id, txt: f.t.value });
+    if (error) {
+      const note = $('.note');
+      if (note && /(attendez.*réponse|limite.*message|quota|jeton|sans match)/i.test(error.message)) {
+        note.textContent = `${error.message}. ${me.is_owner ? '' : quotaText()}`;
+        note.hidden = false;
+        note.classList.add('warn');
+        note.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+      return toast(error.message, 'help');
+    }
     f.reset(); await reload(); load();
   });
   on('#rep', 'click', async () => { const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)'); if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); } });

@@ -475,3 +475,7 @@ nav.away{translate:0 170%}
   .composebar .say button{flex-basis:31px;width:31px;height:31px}
   .composebar .say textarea{font-size:.82rem}
 }
+
+/* Rappel discret : compact et léger, réaffiché uniquement si le quota est dépassé */
+.note{max-width:360px;margin:6px auto 0;padding:0 8px;color:var(--mut);font-size:.62rem;font-weight:400;line-height:1.5;letter-spacing:.012em;opacity:.78}
+.note.warn{color:#ffc58a;font-size:.62rem;font-weight:400;line-height:1.5;opacity:1}
