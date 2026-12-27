@@ -6,7 +6,7 @@ let recovering = location.hash.includes('type=recovery');
 // Mémoire courte : revenir sur une rubrique ne redemande pas au serveur ce qu'il vient d'envoyer.
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
 const TTL = 30000, memo = new Map(), signed = new Map();
-const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode'];
+const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes'];
 const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo'];
 let generation = 0;
 const wipe = () => { generation++; memo.clear(); };
@@ -35,7 +35,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (s) => app.querySelector(s);
 const on = (s, ev, fn) => app.querySelectorAll(s).forEach((el) => el.addEventListener(ev, (e) => fn(e, el)));
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
-let me = null, timer = null, free = false, accTab = 'me', turn = 0;
+let me = null, timer = null, free = false, accTab = 'me', turn = 0, hearts = 'mine';
 
 // Pastille discrète : kind = 'check' (succès), 'help' (problème), 'clock' (en cours), 'heart' (match)
 function toast(t, kind = 'check') {
@@ -201,7 +201,8 @@ async function saveContent(rows) {
   if (error) { toast(error.message, 'help'); throw error; }
   await loadContent();
 }
-// Réduit et compresse l'image sur l'appareil avant l'envoi (WebP, sinon JPEG)
+// Compression automatique sur l'appareil, avant l'envoi : on baisse la qualité puis la taille
+// jusqu'à passer sous le poids visé (WebP, sinon JPEG)
 async function shrink(file, max = 1080, budget = 160000) {
   const img = await createImageBitmap(file);
   const c = document.createElement('canvas'), g = c.getContext('2d');
@@ -215,12 +216,7 @@ async function shrink(file, max = 1080, budget = 160000) {
     g.drawImage(img, 0, 0, c.width, c.height);
     for (const q of [0.8, 0.7, 0.6, 0.5]) {
       blob = await make(type, q);
-      if (!blob) throw new Error('Compression image impossible');
-      if (type === 'image/webp' && blob.type !== type) {
-        type = 'image/jpeg';
-        blob = await make(type, q);
-      }
-      if (!blob) throw new Error('Compression image impossible');
+      if (type === 'image/webp' && blob?.type !== type) { type = 'image/jpeg'; blob = await make(type, q); }
       if (blob.size <= budget) return blob;
     }
     if (side <= 640) return blob;
@@ -343,7 +339,7 @@ function newPassword() {
 }
 
 /* ---------- Espace membre ---------- */
-const TABS = [['home', 'Accueil', 'house'], ['discover', 'Découvrir', 'flame'], ['likes', 'Admirateurs', 'heart'], ['chats', 'Messages', 'message'], ['vip', 'VIP', 'crown'], ['offers', 'Offres', 'gem'], ['account', 'Profil', 'user']];
+const TABS = [['home', 'Accueil', 'house'], ['discover', 'Découvrir', 'flame'], ['likes', 'Cœurs', 'heart'], ['chats', 'Messages', 'message'], ['vip', 'VIP', 'crown'], ['offers', 'Offres', 'gem'], ['account', 'Profil', 'user']];
 // Le compte de gestion n'est pas un membre : pas de Découvrir, Admirateurs, VIP ni Offres
 const OWNER_TABS = [TABS[0], ['members', 'Membres', 'user'], TABS[3], ['help', 'Assistance', 'help'], ['account', 'Profil', 'pencil']];
 // Menu latéral du compte de gestion (PC)
@@ -439,7 +435,7 @@ const views = {
       ${casts.map((c) => `<div class="box notice">${ic('megaphone')}<span><b>${esc(c.title)}</b><small class="pre">${esc(c.body)}</small></span></div>`).join('')}
       ${pushOk() && installed() && Notification.permission === 'default' ? `<button class="box notice" id="pushask">${ic('zap')}<span><b>Activer les notifications</b><small>Soyez prévenu d'un message ou d'un coup de cœur</small></span></button>` : ''}
       ${me.country === null ? `<form id="where" class="box notice col"><b>Complétez votre profil</b><label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60" value="${esc(me.city)}"></label><button class="btn main">Enregistrer</button></form>` : ''}
-      ${fresh.length ? `<h3>Nouveaux sur KISORA</h3><div class="fresh">${fresh.map((p, i) => `<button data-go="discover"><span ${bg(freshUrls[i])}>${freshUrls[i] ? '' : esc(p.name[0])}</span><small>${esc(p.name)}, ${p.age}</small></button>`).join('')}</div>` : ''}`;
+      ${fresh.length ? `<h3>Nouveaux sur KISORA</h3><div class="fresh">${fresh.map((p, i) => `<button data-card="${p.id}"><span ${bg(freshUrls[i])}>${freshUrls[i] ? '' : esc(p.name[0])}</span><small>${esc(p.name)}, ${p.age}</small></button>`).join('')}</div>` : ''}`;
     const ads = all.filter((a) => a.kind === 'ad' && live(a)).slice(0, 3);
     const news = all.filter((a) => a.kind === 'news' && live(a)).slice(0, 5);
     const hour = new Date().getHours();
@@ -448,11 +444,13 @@ const views = {
     if (asked !== turn) return;
     shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hour >= 18 || hour < 5 ? 'Bonsoir' : 'Bonjour'}</small><b>${esc(me.name)}</b></span>${free ? '' : `<em>${ic('zap')} ${me.tokens}</em>`}</header>
       <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : stat('discover', 'userPlus', fresh.length, 'Nouveaux')}</div>
-      <div class="extras">${extras}</div>
+      <div class="extras">${searchBox()}${extras}</div>
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? `<span><button data-step="-1" aria-label="Publicité précédente">${ic('left')}</button><button data-step="1" aria-label="Publicité suivante">${ic('right')}</button></span>` : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
       <button class="btn main full" data-go="discover">${ic('flame')} Découvrir des profils</button><button class="btn full aid" data-go="help">${ic('help')} Assistance</button>
       <h3>Actualités KISORA</h3><div class="box">${news.map((a) => link(a, 'newsline', `<span>${ic('megaphone')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div>`)).join('') || `<div class="newsline"><span>${ic('shield')}</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N'envoyez jamais d'argent.</small></div></div>`}</div></div>`, '<span></span>');
-    on('[data-go]', 'click', (_, el) => views[el.dataset.go]());
+    on('[data-go]', 'click', (_, el) => { if (el.dataset.go === 'likes') hearts = 'them'; views[el.dataset.go](); });
+    on('.fresh [data-card]', 'click', (_, el) => openCard(el.dataset.card));
+    bindSearch();
     on('#pushask', 'click', async () => { await enablePush(); views.home(); });
     on('#where', 'submit', async (e, f) => {
       e.preventDefault();
@@ -513,7 +511,7 @@ const views = {
       <header class="hello"><span class="av" ${bg(mine)}></span><span><small>${hello} ${esc(me.name)}</small><b>${hour >= 18 ? 'Qui vous plaira ce soir ?' : "Qui vous plaira aujourd'hui ?"}</b></span>${free ? '' : `<em>${ic('zap')} ${me.tokens}</em>`}</header>
       <div class="chips"><button class="${cityOnly ? '' : 'on'}" data-f="0">Tous</button><button class="${cityOnly ? 'on' : ''}" data-f="1">${ic('pin')} Ma ville</button></div>`;
       const body = !p
-        ? `<div class="empty"><div>${ic('heart')}</div><h3>Plus de profils pour le moment</h3><p class="mut">Faites connaître KISORA à vos proches.</p><button class="btn main" id="more">${ic('share')} Copier le lien</button></div>`
+        ? `<div class="empty"><div>${ic('heart')}</div><h3>Plus de profils pour le moment</h3><p class="mut">Retrouvez vos coups de cœur ou revoyez les profils passés.</p><button class="btn main" id="mylikes">${ic('heart')} Voir mes coups de cœur</button><button class="btn" id="again">Revoir les profils passés</button><button class="link" id="more">Inviter des proches : copier le lien</button></div>`
         : `<div class="float"><article class="hcard" ${bg(url)}>${url ? '' : `<span class="letter">${esc(p.name[0])}</span>`}
         <div class="info"><h2>${esc(p.name)}, ${p.age}${mark(p)}</h2>${p.city ? `<small>${ic('pin')} ${esc(p.city)}</small>` : ''}<p>${esc(p.bio)}</p>
         ${p.ultra && !free ? '<span class="tag">Ultra</span>' : ''}${p.casual ? `<span class="tag">${ic('sparkles')} Sans prise de tête</span>` : ''}</div></article></div>
@@ -526,6 +524,13 @@ const views = {
         if (el.dataset.f === '1' && !city(me.city)) return toast('Ajoutez votre ville dans Profil', 'help');
         cityOnly = el.dataset.f === '1'; next();
       });
+      on('#mylikes', 'click', () => { turn++; hearts = 'mine'; views.likes(); });
+      on('#again', 'click', async (_, el) => {
+        el.disabled = true;
+        await rpc('reset_passes');
+        if (!(await rpc('discover')).length) { el.disabled = false; return toast('Aucun profil passé à revoir'); }
+        views.discover();
+      });
       on('#more', 'click', () => { navigator.clipboard.writeText(location.origin); toast('Lien copié'); });
       on('[data-s]', 'click', (_, el) => { const x = list.find((y) => y.id === el.dataset.s); list = [x, ...list.filter((y) => y !== x)]; next(); });
       const act = async (like) => {
@@ -533,7 +538,7 @@ const views = {
         try {
           if (await rpc('swipe', { target: p.id, is_like: like })) toast(`C'est un match avec ${p.name} !`, 'heart');
           list = list.filter((x) => x !== p);
-        } finally { next(); }
+        } finally { if (!list.length && asked === turn) views.discover(); else next(); }
       };
       on('#no', 'click', () => act(false));
       on('#yes', 'click', () => act(true));
@@ -544,12 +549,19 @@ const views = {
 
   async likes() {
     const asked = turn;
-    if (tier() !== 'premium' && tier() !== 'ultra') return shell('likes', '<p class="center">Passez à Premium pour voir qui vous a aimé.</p>');
-    const list = await rpc('admirers');
+    const mine = hearts === 'mine', locked = !mine && tier() !== 'premium' && tier() !== 'ultra';
+    const list = mine ? await soft('my_likes') : locked ? [] : await rpc('admirers');
     const [urls, bmap] = await Promise.all([Promise.all(list.map((p) => photoUrl(p.photo))), badges(list)]);
     if (asked !== turn) return;
-    shell('likes', `<h2>Ils vous ont aimé</h2>${list.map((p, i) => `<div class="card item"><span class="av" ${bg(urls[i])}></span><span style="flex:1">${esc(p.name)}${marks(bmap, p.id)}, ${p.age} · ${esc(p.city)}</span><button class="btn sm main" data-like="${p.id}" aria-label="Coup de cœur">${ic('heart')}</button></div>`).join('') || '<p class="mut">Personne pour le moment.</p>'}`);
-    on('[data-like]', 'click', async (_, el) => { await rpc('swipe', { target: el.dataset.like, is_like: true }); toast("C'est un match !", 'heart'); views.chats(); });
+    const rows = list.map((p, i) => personRow(p, urls[i], bmap, mine
+      ? (p.matched ? '<span class="tag">Match</span>' : '')
+      : `<button class="btn sm" data-like="${p.id}" aria-label="Coup de cœur">${ic('heart')}</button>`)).join('');
+    shell('likes', `<div class="hearts"><h2>Cœurs</h2><div class="seg"><button data-t="mine" class="${mine ? 'on' : ''}">J'ai aimé</button><button data-t="them" class="${mine ? '' : 'on'}">Ils m'ont aimé</button></div>
+      ${locked ? '<p class="center">Passez à Premium pour voir qui vous a aimé.</p>' : rows || `<p class="mut">${mine ? 'Vos coups de cœur apparaîtront ici.' : 'Personne pour le moment.'}</p>${mine ? `<button class="btn main full" id="godisco">${ic('flame')} Découvrir des profils</button>` : ''}`}</div>`);
+    on('[data-t]', 'click', (_, el) => { hearts = el.dataset.t; views.likes(); });
+    bindPeople(app);
+    on('#godisco', 'click', () => views.discover());
+    on('[data-like]', 'click', async (_, el) => { el.disabled = true; if (await rpc('swipe', { target: el.dataset.like, is_like: true })) toast("C'est un match !", 'heart'); views.likes(); });
   },
 
   async chats() {
@@ -558,8 +570,9 @@ const views = {
     const [urls, bmap] = await Promise.all([Promise.all(list.map((p) => photoUrl(p.photo))), badges(list)]);
     const items = convItems(list, urls, null, bmap);
     if (asked !== turn) return;
-    shell('chats', isPC() ? `<div class="inbox"><aside><h2>Messages</h2>${items}</aside><section class="pick"><div>${ic('message')}</div><p class="mut">Choisissez une conversation.</p></section></div>` : `<h2>Messages</h2>${items}`);
+    shell('chats', isPC() ? `<div class="inbox"><aside><h2>Messages</h2>${me.is_owner ? '' : searchBox()}${items}</aside><section class="pick"><div>${ic('message')}</div><p class="mut">Choisissez une conversation.</p></section></div>` : `<h2>Messages</h2>${me.is_owner ? '' : searchBox()}${items}`);
     openOnClick(list);
+    bindSearch();
   },
 
   async offers() {
@@ -862,7 +875,7 @@ const views = {
       toast('Envoi en cours…', 'clock');
       const isLogo = el.dataset.img === 'logo';
       let blob;
-      try { blob = await (isLogo ? trimLogo(el.files[0]) : shrink(el.files[0], 1600)); } catch { return toast('Image illisible', 'help'); }
+      try { blob = await (isLogo ? trimLogo(el.files[0]) : shrink(el.files[0], 1600, 380000)); } catch { return toast('Image illisible', 'help'); }
       const path = `${crypto.randomUUID()}.${blob.type.split('/')[1].replace('jpeg', 'jpg')}`;
       const up = await sb.storage.from('site').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
       if (up.error) return toast(up.error.message, 'help');
@@ -958,6 +971,58 @@ async function membersView() {
 }
 
 const isPC = () => matchMedia('(min-width:1000px) and (hover:hover) and (pointer:fine)').matches;
+// Recherche par pseudo (membres)
+const searchBox = () => `<div class="search">${ic('search')}<input type="search" id="find" placeholder="Rechercher un pseudo" maxlength="40" autocomplete="off"></div><div id="found"></div>`;
+const personRow = (p, url, bmap, extra = '') => `<div class="card item person"><button class="who-open" data-card="${p.id}"><span class="av" ${bg(url)}></span><span><b>${esc(p.name)}</b>${marks(bmap, p.id)}<br><span class="mut">${p.age} ans${p.city ? ` · ${esc(p.city)}` : ''}</span></span></button>${extra}<button class="btn sm main writeto" data-write="" data-id="${p.id}" data-name="${esc(p.name)}">Écrire</button></div>`;
+const bindPeople = (root) => {
+  root.querySelectorAll('[data-card]').forEach((el) => el.addEventListener('click', () => openCard(el.dataset.card)));
+  root.querySelectorAll('.writeto').forEach((el) => el.addEventListener('click', () => chat(el.dataset.id, el.dataset.name)));
+};
+function bindSearch() {
+  const input = $('#find'), out = $('#found');
+  if (!input) return;
+  let wait, seq = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(wait);
+    const q = input.value.trim(), mine = ++seq;
+    if (q.length < 2) { out.innerHTML = ''; return; }
+    wait = setTimeout(async () => {
+      const { data, error } = await sb.rpc('search_members', { q });
+      const list = data || [];
+      const [urls, bmap] = await Promise.all([Promise.all(list.map((p) => photoUrl(p.photo))), badges(list)]);
+      if (mine !== seq || !out.isConnected) return;
+      out.innerHTML = list.map((p, i) => personRow(p, urls[i], bmap)).join('') || `<p class="mut">${error ? 'Recherche indisponible pour le moment.' : 'Aucun membre avec ce pseudo.'}</p>`;
+      bindPeople(out);
+    }, 300);
+  });
+}
+// Fiche d'un membre : coup de cœur ou message
+async function openCard(id) {
+  const asked = turn;
+  const p = (await soft('member_card', { target: id }))[0];
+  if (asked !== turn) return;
+  if (!p) return toast('Ce profil n\'est plus disponible', 'help');
+  const [url, bmap] = await Promise.all([photoUrl(p.photo), badges([p])]);
+  if (asked !== turn) return;
+  document.getElementById('sheet')?.remove();
+  const el = document.createElement('div');
+  el.id = 'sheet'; el.setAttribute('role', 'dialog');
+  el.innerHTML = `<article><button class="close" aria-label="Fermer">${ic('x')}</button><div class="pic" ${bg(url)}>${url ? '' : `<span>${esc(p.name[0])}</span>`}</div>
+    <div class="txt"><h2>${esc(p.name)}, ${p.age}${marks(bmap, p.id)}</h2>${p.city ? `<p class="mut">${ic('pin')} ${esc(p.city)}</p>` : ''}${p.bio ? `<p>${esc(p.bio)}</p>` : ''}
+    ${p.matched ? '<span class="tag">Match</span>' : ''}${p.casual ? `<span class="tag">${ic('sparkles')} Sans prise de tête</span>` : ''}
+    <div class="row"><button class="btn like" ${p.liked ? 'disabled' : ''}>${ic('heart')} ${p.liked ? 'Aimé' : 'Coup de cœur'}</button><button class="btn main write" data-write="">${ic('message')} Écrire</button></div></div></article>`;
+  app.append(el);
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('.close')) el.remove(); });
+  el.querySelector('.write').addEventListener('click', () => chat(p.id, p.name));
+  el.querySelector('.like').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    const { data, error } = await sb.rpc('swipe', { target: p.id, is_like: true });
+    if (error) { b.disabled = false; return toast(error.message, 'help'); }
+    b.innerHTML = `${ic('heart')} Aimé`;
+    toast(data ? `C'est un match avec ${p.name} !` : 'Coup de cœur envoyé', 'heart');
+  });
+}
 const convItems = (list, urls, current, bmap) => list.map((p, i) => `<button class="card item ${p.id === current ? 'sel' : ''}" data-i="${i}"><span class="av" ${bg(urls[i])}></span><span><b>${esc(p.name)}</b>${marks(bmap, p.id)} ${p.urgent ? '<span class="tag">Urgent</span>' : ''}<br><span class="mut">${esc((p.last || 'Nouveau match, dites bonjour').slice(0, 60))}</span></span></button>`).join('') || '<p class="mut">Aucune conversation pour le moment.</p>';
 const openOnClick = (list) => on('[data-i]', 'click', (_, el) => { const p = list[el.dataset.i]; chat(p.id, p.name); });
 async function sideList(box, current) {
@@ -968,11 +1033,11 @@ async function sideList(box, current) {
   openOnClick(list);
 }
 
-// Photos des messages : liens privés signés, conservés brièvement en mémoire.
+// Photos des messages : lien privé, gardé 50 minutes pour ne pas retélécharger
 function chatUrl(path) {
   let hit = signed.get(`chat:${path}`);
   if (!hit || Date.now() - hit.at > 3000000) {
-    hit = { at: Date.now(), url: sb.storage.from('chat').createSignedUrl(path, 3600).then(({ data, error }) => error ? '' : data?.signedUrl || '') };
+    hit = { at: Date.now(), url: sb.storage.from('chat').createSignedUrl(path, 3600).then(({ data }) => data?.signedUrl || '') };
     signed.set(`chat:${path}`, hit);
     hit.url.then((u) => { if (!u) signed.delete(`chat:${path}`); }, () => signed.delete(`chat:${path}`));
   }
@@ -987,23 +1052,16 @@ function viewer(src) {
 }
 async function chat(id, name) {
   const pc = isPC();
-  const before = pc ? '<div class="inbox"><aside></aside><section>' : '';
-  const after = pc ? '</section></div>' : '';
-  shell('chats', before +
-    '<div class="row"><button class="btn sm" id="back" aria-label="Retour">' + ic('back') +
-    '</button><h3 style="flex:1" id="peer">' + esc(name) +
-    '</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>' +
-    '<div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>' +
-    '<form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">' + ic('image') +
-    '</button><input type="file" id="file" accept="image/*" hidden><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>' +
-    '<p class="mut">' + (me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.') +
-    (me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.') + '</p>' + after, undefined, 'chat:' + id);
+  shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3><button class="btn sm" id="rep">Signaler</button><button class="btn sm" id="blk">Bloquer</button></div>
+  <div class="chat"></div><div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
+  <form class="send"><button type="button" class="btn pic" id="pic" aria-label="Envoyer une photo">${ic('image')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" placeholder="Votre message" maxlength="1000" required autocomplete="off"><button class="btn main">Envoyer</button></form>
+  <p class="mut">${me.is_owner ? 'Vous écrivez en tant qu’Assistance KISORA.' : free ? 'Sans match : un seul message tant que la personne ne répond pas, ' + (isVip() ? 10 : 3) + ' par jour.' : 'Sans match, votre premier message coûte 1 jeton.'}${me.is_owner ? '' : ' N\'envoyez jamais d\'argent à un membre.'}</p>${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
     if (!peer.isConnected) return;
     peer.insertAdjacentHTML('beforeend', marks(map, id));
-    // On ne signale ni ne bloque l'équipe KISORA.
+    // On ne signale ni ne bloque l'équipe KISORA
     if (map.get(id)?.support) app.querySelectorAll('#rep,#blk').forEach((b) => b.remove());
   });
   const box = $('.chat');
@@ -1012,12 +1070,8 @@ async function chat(id, name) {
     const msgs = await rpc('thread', { other: id });
     if (msgs.some((m) => m.from_id === id)) photoOk = true;
     const urls = await Promise.all(msgs.map((m) => (m.photo ? chatUrl(m.photo) : '')));
-    const html = msgs.map((m, i) =>
-      '<div class="msg ' + (m.from_id === me.id ? 'me' : '') + (m.photo ? ' img' : '') + '">' +
-      (m.urgent ? ic('zap') + ' ' : '') +
-      (m.photo ? (urls[i] ? '<img src="' + esc(urls[i]) + '" alt="Photo">' : 'Photo indisponible') : esc(m.body)) +
-      '</div>'
-    ).join('');
+    const html = msgs.map((m, i) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}">${m.urgent ? ic('zap') + ' ' : ''}${m.photo
+      ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : esc(m.body)}</div>`).join('');
     if (html === last || !box.isConnected) return;
     box.innerHTML = last = html;
     const bottom = () => { box.scrollTop = box.scrollHeight; };
@@ -1028,25 +1082,18 @@ async function chat(id, name) {
     });
   };
   const bar = $('.shotbar'), file = $('#file');
-  const drop = () => {
-    if (ready) URL.revokeObjectURL(ready.url);
-    ready = null; bar.hidden = true; file.value = '';
-  };
+  const drop = () => { if (ready) URL.revokeObjectURL(ready.url); ready = null; bar.hidden = true; file.value = ''; };
   on('#pic', 'click', () => (photoOk ? file.click() : toast('Photos possibles après sa réponse ou un match', 'help')));
   on('#file', 'change', async () => {
     const chosen = file.files[0];
     if (!chosen) return;
-    if (!['image/jpeg','image/png','image/webp'].includes(chosen.type)) {
-      drop(); return toast('Choisissez une image JPEG, PNG ou WebP.', 'help');
-    }
     let blob;
     try { blob = await shrink(chosen); } catch { drop(); return toast('Image illisible', 'help'); }
     drop();
-    if (!blob || blob.size > 524288) return toast('Cette image dépasse la limite autorisée.', 'help');
     ready = { blob, url: URL.createObjectURL(blob) };
     bar.querySelector('img').src = ready.url;
-    const weight = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko');
-    bar.querySelector('span').textContent = weight(chosen.size) + ' → ' + weight(blob.size);
+    const weight = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} Mo` : `${Math.max(1, Math.round(n / 1024))} Ko`);
+    bar.querySelector('span').textContent = `${weight(chosen.size)} → ${weight(blob.size)}`;
     bar.hidden = false;
   });
   on('#nophoto', 'click', drop);
@@ -1054,22 +1101,15 @@ async function chat(id, name) {
     if (!ready) return;
     el.disabled = true;
     toast('Envoi en cours…', 'clock');
-    const path = me.id + '/' + id + '/' + crypto.randomUUID() + '.' + (ready.blob.type === 'image/webp' ? 'webp' : 'jpg');
-    try {
-      const up = await sb.storage.from('chat').upload(path, ready.blob, { contentType: ready.blob.type, cacheControl: '31536000' });
-      if (up.error) { el.disabled = false; return toast(up.error.message || 'Envoi impossible. Vérifiez votre connexion.', 'help'); }
-      const { error } = await sb.rpc('send_photo', { target: id, path });
-      if (error) {
-        await sb.storage.from('chat').remove([path]);
-        el.disabled = false; return toast(error.message, 'help');
-      }
-      el.disabled = false; toast('Photo envoyée'); drop(); wipe(); await load();
-    } catch (error) {
-      el.disabled = false;
-      toast(error?.message || 'Envoi impossible. Vérifiez votre connexion.', 'help');
-    }
+    const path = `${me.id}/${id}/${crypto.randomUUID()}.${ready.blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+    const up = await sb.storage.from('chat').upload(path, ready.blob, { contentType: ready.blob.type, cacheControl: '31536000' });
+    if (up.error) { el.disabled = false; return toast('Envoi impossible. Vérifiez votre connexion.', 'help'); }
+    const { error } = await sb.rpc('send_photo', { target: id, path });
+    el.disabled = false;
+    if (error) { await sb.storage.from('chat').remove([path]); return toast(error.message, 'help'); }
+    toast('Photo envoyée'); drop(); load();
   });
-  sb.rpc('can_photo', { target: id }).then((r) => { if (r.data === true) photoOk = true; }).catch(() => {});
+  sb.rpc('can_photo', { target: id }).then((r) => { if (r.data === true) photoOk = true; });
   await load();
   if (!box.isConnected) return;
   timer = setInterval(load, 5000);
@@ -1077,15 +1117,10 @@ async function chat(id, name) {
   on('form.send', 'submit', async (e, f) => {
     e.preventDefault();
     await rpc('send_message', { target: id, txt: f.t.value });
-    f.reset(); wipe(); await reload(); load();
+    f.reset(); await reload(); load();
   });
-  on('#rep', 'click', async () => {
-    const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)');
-    if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); }
-  });
-  on('#blk', 'click', async () => {
-    if (confirm('Bloquer ' + name + ' ?')) { await rpc('block_user', { target: id }); views.chats(); }
-  });
+  on('#rep', 'click', async () => { const why = prompt('Motif (ex. : demande d’argent, faux profil, harcèlement, mineur)'); if (why && why.length > 2) { await rpc('report_user', { target: id, why }); toast('Signalement envoyé'); } });
+  on('#blk', 'click', async () => { if (confirm(`Bloquer ${name} ?`)) { await rpc('block_user', { target: id }); views.chats(); } });
 }
 
 async function buy(el) {
@@ -1130,7 +1165,7 @@ async function start() {
 let swipe = null;
 const sideways = (el) => {
   for (; el && el !== app; el = el.parentElement) {
-    if (el.matches('input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
+    if (el.matches('#sheet, input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
     if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   }
   return false;
