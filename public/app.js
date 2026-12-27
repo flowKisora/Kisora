@@ -414,10 +414,11 @@ function startChatViewport() {
     const visibleTop = viewport?.offsetTop || 0;
     const bottomInset = Math.max(0, layoutHeight - visibleTop - visibleHeight);
     const mobileChat = window.matchMedia('(max-width: 999px)').matches;
-    const restGap = mobileChat && bottomInset < 2 ? 16 : 0;
+    const restGap = 'calc(12px + env(safe-area-inset-bottom))';
     document.documentElement.style.setProperty('--chat-viewport-top', visibleTop + 'px');
     document.documentElement.style.setProperty('--chat-viewport-bottom', bottomInset + 'px');
-    document.documentElement.style.setProperty('--chat-composer-rest-gap', restGap + 'px');
+    document.documentElement.style.setProperty('--chat-composer-rest-gap',
+      mobileChat && bottomInset < 2 ? restGap : '0px');
     if (nearBottom) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
   };
   update();
@@ -1357,8 +1358,8 @@ async function chat(id, name) {
   <div class="chat"></div>
   <div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
-  <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
   <p class="note" hidden></p>
+  <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
 ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   const peer = $('#peer');
@@ -1438,7 +1439,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
         note.textContent = `${error.message}. ${me.is_owner ? '' : quotaText()}`;
         note.hidden = false;
         note.classList.add('warn');
-        note.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+
         return;
       }
       return toast(error.message, 'help');
