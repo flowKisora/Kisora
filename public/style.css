@@ -498,3 +498,48 @@ nav.away{translate:0 170%}
 .msg.img{padding:4px}
 .msg.voice{padding:6px}
 @media(max-width:420px){.chat-composer{gap:5px;padding:5px 6px}.chat-composer .chat-action{flex-basis:32px;width:32px;height:32px}.chat-composer .chat-text{font-size:.86rem}}
+
+
+/* Conversation : en-tête et saisie fixes, seul l'historique défile */
+body.in-chat{height:100vh;height:100dvh;overflow:hidden;overscroll-behavior:none}
+body.in-chat #app{
+  height:100vh;height:100dvh;min-height:0;max-height:100vh;max-height:100dvh;
+  box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;
+  padding:10px 16px calc(12px + env(safe-area-inset-bottom))
+}
+.in-chat #app>.top,
+.in-chat #app>.row,
+.in-chat #app>.shotbar,
+.in-chat #app>.voicebar,
+.in-chat #app>form.send,
+.in-chat #app>.note{flex:0 0 auto}
+.in-chat #app>.row{margin:8px 0 0}
+.in-chat #app>.chat{
+  flex:1 1 auto;min-height:0;height:auto!important;max-height:none;
+  overflow-y:auto;overscroll-behavior:contain;margin:10px 0
+}
+.in-chat #app>form.send{width:100%;max-width:none;margin:0}
+.in-chat #app>.note{margin:5px auto 0}
+.in-chat #app>.shotbar:not([hidden]),
+.in-chat #app>.voicebar:not([hidden]){flex:0 0 auto}
+
+/* Ordinateur : le panneau de discussion suit la même règle */
+.in-chat #app>.inbox{flex:1 1 auto;min-height:0;min-width:0;overflow:hidden;align-items:stretch}
+.in-chat .inbox aside{height:auto;min-height:0;overflow-y:auto}
+.in-chat .inbox section{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+.in-chat .inbox section>.row,
+.in-chat .inbox section>.shotbar,
+.in-chat .inbox section>.voicebar,
+.in-chat .inbox section>form.send,
+.in-chat .inbox section>.note{flex:0 0 auto}
+.in-chat .inbox section>.chat{
+  flex:1 1 auto;min-height:0;height:auto!important;max-height:none;
+  overflow-y:auto;overscroll-behavior:contain;margin:10px 0
+}
+.in-chat .inbox section>form.send{width:100%;max-width:none;margin:0}
+.in-chat .inbox section>.note{margin:5px auto 0}
+
+@media(max-width:999px){
+  .in-chat #app>.top{margin-bottom:2px}
+  .in-chat #app>.chat{min-height:0}
+}
