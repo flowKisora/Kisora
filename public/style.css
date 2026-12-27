@@ -454,3 +454,24 @@ nav.away{translate:0 170%}
 .note{margin:8px auto 0;max-width:340px;text-align:center;color:var(--mut);font-size:.66rem;font-weight:400;line-height:1.5;letter-spacing:.01em;opacity:.85}
 .note[hidden]{display:none}
 .note.warn{color:#ffc58a;opacity:1;animation:in .3s ease}
+
+/* Cadran de publication : + à gauche, texte au centre, dictée à droite */
+.hello.compose .composebar{flex:1;min-width:0}
+.composebar .say{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:50px;box-sizing:border-box;padding:6px 8px;background:#ffffff0f;border:1px solid var(--line);border-radius:999px;text-align:left;color:var(--mut);font:500 .9rem Manrope,sans-serif;cursor:text}
+.composebar .say button{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;margin:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--txt);cursor:pointer}
+.composebar .say button svg{width:20px;height:20px}
+.composebar .say .plus{color:var(--txt)}
+.composebar .say .dictate{color:var(--txt)}
+.composebar .say .dictate.on{color:#ff5c93;background:#ff3d7720}
+.composebar .say .publish{color:var(--a)}
+.composebar .say button[hidden],.composebar .pshot[hidden]{display:none}
+.composebar .say textarea{display:block;flex:1 1 auto;min-width:0;width:0;min-height:24px;max-height:120px;resize:none;overflow-y:auto;margin:0;padding:4px 0;background:transparent;border:0;border-radius:0;color:var(--txt);font:500 .88rem Manrope,sans-serif;line-height:1.4;outline:none;box-shadow:none}
+.composebar .say textarea::placeholder{color:var(--mut);opacity:1}
+.composebar .say textarea:focus-visible{outline:none}
+.composebar .pshot{display:flex;align-items:center;gap:10px;margin-top:8px;padding:0 8px}
+.composebar .pshot img{width:64px;height:64px;object-fit:cover;border-radius:12px}
+@media(max-width:390px){
+  .composebar .say{gap:5px;padding:5px 6px}
+  .composebar .say button{flex-basis:31px;width:31px;height:31px}
+  .composebar .say textarea{font-size:.82rem}
+}

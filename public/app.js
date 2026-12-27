@@ -444,7 +444,7 @@ const views = {
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${ic(icon)}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     if (asked !== turn) return;
-    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button><button class="say" id="say">Exprimez-vous…</button></header>
+    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button>${composeBar()}</header>
       <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : stat('discover', 'userPlus', fresh.length, 'Nouveaux')}</div>
       <div class="extras">${searchBox()}${extras}</div>
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? `<span><button data-step="-1" aria-label="Publicité précédente">${ic('left')}</button><button data-step="1" aria-label="Publicité suivante">${ic('right')}</button></span>` : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
@@ -453,7 +453,7 @@ const views = {
       <section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Soyez le premier à vous exprimer.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section></div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => { if (el.dataset.go === 'likes') hearts = 'them'; views[el.dataset.go](); });
     on('.fresh [data-card]', 'click', (_, el) => openCard(el.dataset.card));
-    on('#say', 'click', composer);
+    bindComposer();
     bindMore(posts);
     bindSearch();
     on('#pushask', 'click', async () => { await enablePush(); views.home(); });
@@ -1105,46 +1105,96 @@ function bindMore(list) {
   bindPosts(app);
 }
 // Fenêtre d'écriture
-function composer() {
-  document.getElementById('sheet')?.remove();
-  const el = document.createElement('div');
-  el.id = 'sheet'; el.setAttribute('role', 'dialog');
-  el.innerHTML = `<article class="composer"><button class="close" aria-label="Fermer">${ic('x')}</button><div class="txt"><h2>Exprimez-vous</h2>
-    <textarea maxlength="500" rows="5" placeholder="Que voulez-vous partager ?"></textarea>
-    <div class="shot" hidden><img alt="Aperçu"><button class="link" type="button">Retirer la photo</button></div>
-    <p class="mut">Visible par les membres de KISORA. N'indiquez ni numéro ni demande d'argent.</p>
-    <div class="row"><button class="btn add" type="button">${ic('image')} Photo</button><button class="btn main send-post" type="button">Publier</button></div><input type="file" accept="image/*" hidden></div></article>`;
-  app.append(el);
-  const text = el.querySelector('textarea'), file = el.querySelector('input'), shot = el.querySelector('.shot');
-  let blob = null;
-  const drop = () => { if (blob) URL.revokeObjectURL(shot.querySelector('img').src); blob = null; shot.hidden = true; file.value = ''; };
-  el.addEventListener('click', (e) => { if (e.target.closest('.close')) el.remove(); });
-  el.querySelector('.add').addEventListener('click', () => file.click());
-  shot.querySelector('button').addEventListener('click', drop);
+const draft = { txt: '', blob: null, url: '' };
+const Dictation = window.SpeechRecognition || window.webkitSpeechRecognition;
+const composeBar = () =>
+  '<div class="composebar"><div class="say">' +
+  '<button type="button" class="plus" aria-label="Ajouter une photo">' + ic('plus') + '</button>' +
+  '<textarea rows="1" maxlength="500" placeholder="Exprimez-vous…" aria-label="Exprimez-vous"></textarea>' +
+  '<button type="button" class="publish" aria-label="Publier" hidden>' + ic('send') + '</button>' +
+  (Dictation ? '<button type="button" class="dictate" aria-label="Dicter">' + ic('mic') + '</button>' : '') +
+  '</div><div class="pshot" hidden><img alt="Aperçu"><button class="link" type="button">Retirer la photo</button></div><input type="file" accept="image/*" hidden></div>';
+function bindComposer() {
+  const box = $('.composebar');
+  if (!box) return;
+  const text = box.querySelector('textarea'), file = box.querySelector('input');
+  const shot = box.querySelector('.pshot'), send = box.querySelector('.publish');
+  const mic = box.querySelector('.dictate');
+  let listening = null, sending = false;
+  const refresh = () => {
+    text.style.height = 'auto';
+    text.style.height = Math.min(text.scrollHeight, 120) + 'px';
+    send.hidden = !text.value.trim() && !draft.blob;
+    shot.hidden = !draft.blob;
+    if (draft.blob) shot.querySelector('img').src = draft.url;
+  };
+  const drop = () => {
+    if (draft.url) URL.revokeObjectURL(draft.url);
+    draft.blob = null; draft.url = ''; file.value = '';
+  };
+  text.value = draft.txt;
+  text.addEventListener('input', () => { draft.txt = text.value; refresh(); });
+  box.querySelector('.plus').addEventListener('click', () => file.click());
+  shot.querySelector('button').addEventListener('click', () => { drop(); refresh(); });
   file.addEventListener('change', async () => {
     const chosen = file.files[0];
     if (!chosen) return;
     let small;
-    try { small = await shrink(chosen); } catch { drop(); return toast('Image illisible', 'help'); }
-    drop(); blob = small;
-    shot.querySelector('img').src = URL.createObjectURL(blob); shot.hidden = false;
+    try { small = await shrink(chosen); }
+    catch { file.value = ''; return toast('Image illisible', 'help'); }
+    drop();
+    draft.blob = small; draft.url = URL.createObjectURL(small);
+    if (box.isConnected) refresh();
   });
-  el.querySelector('.send-post').addEventListener('click', async (e) => {
-    const b = e.currentTarget, txt = text.value.trim();
-    if (!txt && !blob) return toast('Écrivez quelque chose ou ajoutez une photo', 'help');
-    b.disabled = true;
+  mic?.addEventListener('click', () => {
+    if (listening) return listening.stop();
+    const rec = new Dictation(), before = text.value.trim();
+    rec.lang = 'fr-FR'; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = (e) => {
+      if (!box.isConnected) return rec.abort();
+      const said = [...e.results].map((r) => r[0].transcript).join('');
+      text.value = (before + ' ' + said).trim().slice(0, 500);
+      draft.txt = text.value; refresh();
+    };
+    rec.onerror = (e) => {
+      if (e.error !== 'aborted' && e.error !== 'no-speech')
+        toast(e.error === 'not-allowed' ? 'Autorisez le micro pour dicter' : 'Dictée indisponible : utilisez le micro du clavier', 'help');
+    };
+    rec.onend = () => { listening = null; mic.classList.remove('on'); };
+    try {
+      rec.start(); listening = rec; mic.classList.add('on');
+      toast('Parlez, je vous écoute', 'clock');
+    } catch { toast('Dictée indisponible : utilisez le micro du clavier', 'help'); }
+  });
+  send.addEventListener('click', async () => {
+    const txt = text.value.trim();
+    if (sending || (!txt && !draft.blob)) return;
+    sending = true; send.disabled = true;
+    listening?.abort();
+    const blob = draft.blob;
     let path = null;
+    const fail = (message) => {
+      sending = false; send.disabled = false;
+      toast(message, 'help');
+    };
     if (blob) {
-      path = `${me.id}/${crypto.randomUUID()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`;
+      path = me.id + '/' + crypto.randomUUID() + '.' + (blob.type === 'image/webp' ? 'webp' : 'jpg');
       const up = await sb.storage.from('posts').upload(path, blob, { contentType: blob.type, cacheControl: '31536000' });
-      if (up.error) { b.disabled = false; return toast('Envoi impossible. Vérifiez votre connexion.', 'help'); }
+      if (up.error) return fail('Envoi impossible. Vérifiez votre connexion.');
     }
     const { error } = await sb.rpc('create_post', { txt, path });
-    if (error) { if (path) await sb.storage.from('posts').remove([path]); b.disabled = false; return toast(error.message, 'help'); }
-    drop(); el.remove(); toast('Publication partagée');
-    if (shown === 'home') { await views.home(); $('#posts')?.scrollIntoView({ behavior: 'smooth' }); }
+    if (error) {
+      if (path) await sb.storage.from('posts').remove([path]);
+      return fail(error.message);
+    }
+    drop(); draft.txt = ''; toast('Publication partagée');
+    sending = false;
+    if (shown === 'home') {
+      await views.home();
+      $('#posts')?.scrollIntoView({ behavior: 'smooth' });
+    }
   });
-  text.focus();
+  refresh();
 }
 
 // ---------- Note vocale ----------
@@ -1362,7 +1412,7 @@ addEventListener('scroll', () => {
 let swipe = null;
 const sideways = (el) => {
   for (; el && el !== app; el = el.parentElement) {
-    if (el.matches('#sheet, input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
+    if (el.matches('#sheet, .composebar, input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
     if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   }
   return false;
