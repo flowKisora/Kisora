@@ -450,3 +450,7 @@ nav.away{translate:0 170%}
 .switch input{appearance:none;-webkit-appearance:none;flex:none;width:48px;height:28px;padding:0;border-radius:99px;border:1px solid var(--line);background:#ffffff1f;position:relative;cursor:pointer;transition:background .2s}
 .switch input::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:translate .2s}
 .switch input:checked{background:#ff3d77}.switch input:checked::after{translate:20px 0}
+/* Rappel des règles dans les discussions */
+.note{margin:8px auto 0;max-width:340px;text-align:center;color:var(--mut);font-size:.66rem;font-weight:400;line-height:1.5;letter-spacing:.01em;opacity:.85}
+.note[hidden]{display:none}
+.note.warn{color:#ffc58a;opacity:1;animation:in .3s ease}
