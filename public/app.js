@@ -45,7 +45,7 @@ app.addEventListener('click', (e) => {
 });
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
 let me = null, timer = null, free = false, accTab = 'me', turn = 0, hearts = 'mine';
-let typingChannel = null;
+let typingChannel = null, channelGone = Promise.resolve();
 
 // Pastille discrète : kind = 'check' (succès), 'help' (problème), 'clock' (en cours), 'heart' (match)
 function toast(t, kind = 'check') {
@@ -344,7 +344,7 @@ function newPassword() {
     e.preventDefault();
     const { error } = await sb.auth.updateUser({ password: new FormData(f).get('password') });
     if (error) return toast('Mot de passe refusé, choisissez-en un autre', 'help');
-    recovering = false; history.replaceState(null, '', '/'); toast('Mot de passe modifié'); start();
+    recovering = false; history.replaceState(history.state, '', '/'); toast('Mot de passe modifié'); start();
   });
 }
 
@@ -386,6 +386,7 @@ function enter(key) {
   const rank = (k) => ORDER.indexOf(k.startsWith('chat:') ? 'chat' : k);
   const from = shown && rank(key) < rank(shown) ? -16 : 16;
   shown = key;
+  track(key);
   scrollTo(0, 0);
   if (calm.matches) return;
   contentOf().forEach((el) => {
@@ -395,50 +396,116 @@ function enter(key) {
   });
 }
 
+/* Bouton « retour » du téléphone : ferme ce qui est ouvert, puis revient à l'écran précédent */
+const trail = [], peers = new Map();
+let depth = history.state?.d || 0, rewinding = false;
+function layer() {
+  return app.querySelector(':scope > #viewer, :scope > #sheet') || document.querySelector('body > #how, body > #intro')
+    || (isPC() ? null : app.querySelector('#mdetail .card-m'));
+}
+function closeLayer(el) {
+  if (el.id === 'intro') el.querySelector('.skip')?.click();
+  else if (el.matches('.card-m')) el.querySelector('#mclose')?.click();
+  else if (el.id === 'how') [...el.querySelectorAll('button')].pop()?.click();
+  else el.remove();
+}
+function syncHistory() {
+  if (rewinding) return;
+  const want = Math.max(0, trail.length - 1) + (layer() ? 1 : 0);
+  while (depth < want) history.pushState({ d: ++depth }, '');
+  if (depth > want) {
+    rewinding = true; history.go(want - depth); depth = want;
+    setTimeout(() => { rewinding = false; }, 600);
+  }
+}
+function track(key) {
+  const root = me ? 'home' : 'landing', at = trail.indexOf(key);
+  if (at >= 0) trail.length = at + 1;
+  else if (key === 'home' || key === 'landing') trail.splice(0, trail.length, key);
+  else if (key.startsWith('chat:')) {
+    const open = trail.findIndex((k) => k.startsWith('chat:'));
+    if (open >= 0) trail.length = open;
+    if (!trail.length) trail.push(root);
+    trail.push(key);
+  } else trail.splice(0, trail.length, root, key);
+  syncHistory();
+}
+function openScreen(key) {
+  if (key.startsWith('chat:')) return chat(key.slice(5), peers.get(key.slice(5)) || '');
+  if (key.startsWith('account-')) { accTab = key.slice(8); return views.account(); }
+  const open = { landing, login, signup, guest: guestHelp }[key];
+  return open ? open() : views[key]?.();
+}
+addEventListener('popstate', (e) => {
+  const d = e.state?.d || 0;
+  if (rewinding) { rewinding = false; depth = d; return syncHistory(); }
+  const back = d < depth;
+  depth = d;
+  if (back) {
+    turn++;
+    const top = layer();
+    if (top) closeLayer(top);
+    else if (trail.length > 1) { trail.pop(); openScreen(trail[trail.length - 1]); }
+  }
+  syncHistory();
+});
+new MutationObserver(syncHistory).observe(app, { childList: true, subtree: true });
+new MutationObserver(syncHistory).observe(document.body, { childList: true });
+
 let chatViewportCleanup = null;
 function stopChatViewport() {
   if (chatViewportCleanup) chatViewportCleanup();
   chatViewportCleanup = null;
+  document.body.classList.remove('kb');
   document.documentElement.style.removeProperty('--chat-viewport-height');
   document.documentElement.style.removeProperty('--chat-viewport-top');
-  document.documentElement.style.removeProperty('--chat-viewport-bottom');
-  document.documentElement.style.removeProperty('--chat-composer-rest-gap');
 }
+// La discussion occupe exactement la zone visible : quand le clavier s'ouvre, la saisie se pose dessus
+const tallest = new Map();   // hauteur sans clavier, pour chaque largeur d'écran
 function startChatViewport() {
   stopChatViewport();
-  const viewport = window.visualViewport;
+  const viewport = window.visualViewport, root = document.documentElement.style;
+  let later;
   const update = () => {
     const box = app.querySelector('.chat');
     const nearBottom = box && box.scrollHeight - box.scrollTop - box.clientHeight < 90;
-    const layoutHeight = window.innerHeight || document.documentElement.clientHeight;
-    const visibleHeight = viewport?.height || layoutHeight;
-    const visibleTop = viewport?.offsetTop || 0;
-    const bottomInset = Math.max(0, layoutHeight - visibleTop - visibleHeight);
-    const mobileChat = window.matchMedia('(max-width: 999px)').matches;
-    const restGap = mobileChat
-      ? 'calc(16px + env(safe-area-inset-bottom))'
-      : '22px';
-    document.documentElement.style.setProperty('--chat-viewport-top', visibleTop + 'px');
-    document.documentElement.style.setProperty('--chat-viewport-bottom', bottomInset + 'px');
-    document.documentElement.style.setProperty('--chat-composer-rest-gap',
-      mobileChat ? (bottomInset < 2 ? restGap : '0px') : restGap);
-    if (nearBottom) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
+    const height = viewport?.height || window.innerHeight;
+    const full = Math.max(tallest.get(window.innerWidth) || 0, height, window.innerHeight);
+    tallest.set(window.innerWidth, full);
+    const typing = Boolean(document.activeElement?.matches('input, textarea'));
+    const opened = typing && full - height > 120, was = document.body.classList.contains('kb');
+    root.setProperty('--chat-viewport-height', `${height}px`);
+    root.setProperty('--chat-viewport-top', `${viewport?.offsetTop || 0}px`);
+    document.body.classList.toggle('kb', opened);
+    if (nearBottom || (opened && !was)) requestAnimationFrame(() => { if (box?.isConnected) box.scrollTop = box.scrollHeight; });
   };
+  const settle = () => { update(); clearTimeout(later); later = setTimeout(update, 350); };   // iPhone annonce la taille en retard
   update();
   viewport?.addEventListener('resize', update);
   viewport?.addEventListener('scroll', update);
   window.addEventListener('resize', update);
-  window.addEventListener('orientationchange', update);
+  app.addEventListener('focusin', settle);
+  app.addEventListener('focusout', settle);
   chatViewportCleanup = () => {
+    clearTimeout(later);
     viewport?.removeEventListener('resize', update);
     viewport?.removeEventListener('scroll', update);
     window.removeEventListener('resize', update);
-    window.removeEventListener('orientationchange', update);
+    app.removeEventListener('focusin', settle);
+    app.removeEventListener('focusout', settle);
   };
+}
+// Quitte le canal de la discussion, en éteignant « écrit… » chez l'autre
+function dropTyping() {
+  const channel = typingChannel;
+  if (!channel) return;
+  typingChannel = null;
+  if (channel.state === 'joined') channel.send({ type: 'broadcast', event: 'typing', payload: { from: me?.id, typing: false } });
+  channelGone = Promise.resolve(sb.removeChannel(channel)).catch(() => {});
 }
 function shell(tab, html, head, key) {
   clearInterval(timer);
-  if (typingChannel) { typingChannel.unsubscribe(); typingChannel = null; }
+  dropTyping();
   const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => (!free || id !== 'offers') && (id !== 'vip' || vipVisible()));
   const current = tab === 'account' ? accTab : tab;
   const inChat = Boolean(key && key.startsWith('chat:'));
@@ -1396,17 +1463,24 @@ function firstHint() {
   }
   return true;
 }
+const preview = (m) => (m.photo ? 'Photo' : m.audio ? 'Note vocale' : String(m.body).slice(0, 90));
 async function chat(id, name) {
   const pc = isPC();
+  peers.set(id, name);
   shell('chats', `${pc ? '<div class="inbox"><aside></aside><section>' : ''}<div class="row chat-peer-row"><button class="btn sm" id="back" aria-label="Retour">${ic('back')}</button><h3 style="flex:1" id="peer">${esc(name)}</h3></div>
   <div class="chat"></div>
   <div class="typing-indicator" id="typing-indicator" hidden aria-live="polite"><span class="typing-bubble"><i></i><i></i><i></i></span><span class="typing-label">${esc(name)} écrit…</span></div>
   <div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <div class="voicebar" hidden></div>
   <p class="note" hidden></p>
+  <div class="replybar" hidden><span><b></b><small></small></span><button type="button" aria-label="Annuler la réponse">${ic('x')}</button></div>
   <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
 ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
+  // actifs tout de suite, même si les messages tardent à arriver
+  on('#back', 'click', () => (trail.length > 1 ? history.back() : views.chats()));
+  on('form.send', 'submit', (e) => e.preventDefault());
+  let announce = () => {};
   const peer = $('#peer');
   badges([{ id }]).then((map) => {
     if (!peer.isConnected) return;
@@ -1414,26 +1488,92 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     // On ne signale ni ne bloque l'équipe KISORA
     if (map.get(id)?.support) app.querySelector('.chat-menu-wrap')?.remove();
   });
-  const box = $('.chat');
-  let last = '', photoOk = false, ready = null;
+  const box = $('.chat'), replybar = $('.replybar'), typingIndicator = $('#typing-indicator');
+  let last = '', photoOk = false, replyTo = null, dragging = null, lastFromPeer = 0, asked = 0;
+  let byId = new Map();
   const voiceState = voiceRecorder(id, () => photoOk);
+  const atBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+  const bottom = () => { box.scrollTop = box.scrollHeight; };
+  const hideTyping = () => { typingIndicator.hidden = true; };
+  const author = (m) => (m.from_id === me.id ? 'Vous' : name);
+  const quote = (m) => {
+    if (!m.reply_to) return '';
+    const q = byId.get(m.reply_to);
+    return `<button type="button" class="quote" data-q="${m.reply_to}"><b>${q ? esc(author(q)) : ''}</b><span>${esc(q ? preview(q) : 'Message précédent')}</span></button>`;
+  };
   const load = async () => {
+    const ticket = ++asked;
     voiceState((await soft('flags_list')).some((f) => f.key === 'voice' && f.active));
-    const msgs = await rpc('thread', { other: id });
-    if (msgs.some((m) => m.from_id === id)) photoOk = true;
+    const { data: msgs, error } = await sb.rpc('thread', { other: id });
+    if (error || !msgs) return;   // connexion coupée : on réessaie au passage suivant, sans alerte répétée
+    const theirs = msgs.filter((m) => m.from_id === id);
+    if (theirs.length) photoOk = true;
     const urls = await Promise.all(msgs.map((m) => (m.photo ? fileUrl('chat', m.photo) : m.audio ? fileUrl('voice', m.audio) : '')));
-    const html = msgs.map((m, i) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}">${m.urgent ? ic('zap') + ' ' : ''}${m.photo
+    if (ticket !== asked || !box.isConnected) return;
+    const newest = theirs.at(-1)?.id || 0;
+    if (newest > lastFromPeer) { if (lastFromPeer) hideTyping(); lastFromPeer = newest; }
+    byId = new Map(msgs.map((m) => [m.id, m]));
+    const html = msgs.map((m, i) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}" data-id="${m.id}">${quote(m)}${m.urgent ? ic('zap') + ' ' : ''}${m.photo
       ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : m.audio ? (urls[i] ? `<audio controls preload="none" src="${esc(urls[i])}"></audio>` : 'Note vocale indisponible') : esc(m.body)}</div>`).join('');
-    // on ne coupe pas une note vocale en cours d'écoute
-    if (html === last || !box.isConnected || [...box.querySelectorAll('audio')].some((a) => !a.paused)) return;
+    // on ne coupe ni une note vocale en cours d'écoute, ni un balayage
+    if (html === last || dragging || [...box.querySelectorAll('audio')].some((a) => !a.paused)) return;
+    const follow = !last || atBottom(), at = box.scrollTop;
     box.innerHTML = last = html;
-    const bottom = () => { box.scrollTop = box.scrollHeight; };
-    bottom();
+    if (follow) bottom(); else box.scrollTop = at;
     box.querySelectorAll('img').forEach((el) => {
-      el.addEventListener('load', bottom, { once: true });
+      el.addEventListener('load', () => { if (follow) bottom(); }, { once: true });
       el.addEventListener('click', () => viewer(el.src));
     });
   };
+
+  // Répondre à un message précis : balayer celui de l'autre vers la gauche, le sien vers la droite
+  const stopReply = () => { replyTo = null; replybar.hidden = true; };
+  const startReply = (el) => {
+    const m = byId.get(Number(el.dataset.id));
+    if (!m) return;
+    replyTo = m.id;
+    replybar.querySelector('b').textContent = m.from_id === me.id ? 'Réponse à vous-même' : `Réponse à ${name}`;
+    replybar.querySelector('small').textContent = preview(m);
+    replybar.hidden = false;
+    $('input[name=t]').focus();
+  };
+  replybar.querySelector('button').addEventListener('click', stopReply);
+  box.addEventListener('touchstart', (e) => {
+    const el = e.target.closest('.msg'), t = e.touches[0];
+    dragging = el && e.touches.length === 1 && !e.target.closest('audio')
+      ? { el, x: t.clientX, y: t.clientY, dir: el.classList.contains('me') ? 1 : -1, move: 0, side: false } : null;
+  }, { passive: true });
+  box.addEventListener('touchmove', (e) => {
+    if (!dragging) return;
+    const t = e.touches[0], dx = t.clientX - dragging.x, dy = t.clientY - dragging.y;
+    if (!dragging.side) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { dragging = null; return; }   // c'est un défilement
+      if (Math.abs(dx) < 12) return;
+      dragging.side = true;
+    }
+    dragging.move = Math.max(0, Math.min(72, dx * dragging.dir));
+    dragging.el.style.transform = `translateX(${dragging.move * dragging.dir}px)`;
+    dragging.el.classList.toggle('ready', dragging.move >= 45);
+  }, { passive: true });
+  const release = (go) => {
+    const d = dragging;
+    dragging = null;
+    if (!d) return;
+    d.el.style.transform = '';
+    d.el.classList.remove('ready');
+    if (go && d.move >= 45) startReply(d.el);
+  };
+  box.addEventListener('touchend', () => release(true));
+  box.addEventListener('touchcancel', () => release(false));
+  box.addEventListener('dblclick', (e) => { const el = e.target.closest('.msg'); if (el) startReply(el); });   // ordinateur
+  box.addEventListener('click', (e) => {
+    const q = e.target.closest('.quote');
+    const target = q && box.querySelector(`.msg[data-id="${q.dataset.q}"]`);
+    if (!target) return;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    target.classList.add('flash');
+    setTimeout(() => target.classList.remove('flash'), 1400);
+  });
   const bar = $('.shotbar'), file = $('#file');
   const drop = () => { if (ready) URL.revokeObjectURL(ready.url); ready = null; bar.hidden = true; file.value = ''; };
   on('#pic', 'click', () => (photoOk ? file.click() : toast('Photos possibles après sa réponse ou un match', 'help')));
@@ -1460,31 +1600,47 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     const { error } = await sb.rpc('send_photo', { target: id, path });
     el.disabled = false;
     if (error) { await sb.storage.from('chat').remove([path]); return toast(error.message, 'help'); }
-    toast('Photo envoyée'); drop(); load();
+    toast('Photo envoyée'); drop(); announce(); load();
   });
   sb.rpc('can_photo', { target: id }).then((r) => { if (r.data === true) photoOk = true; });
   await load();
   if (!box.isConnected) return;
-  typingChannel = sb.channel(`kisora-typing:${[me.id, id].sort().join(':')}`, { config: { broadcast: { self: false } } });
-  let peerTypingTimer = null, typingIdleTimer = null, typingLastSent = 0, typingActive = false, typingReady = false;
-  const typingIndicator = $('#typing-indicator');
-  typingChannel.on('broadcast', { event: 'typing' }, ({ payload }) => {
-    if (payload?.from !== id || !typingIndicator?.isConnected) return;
-    clearTimeout(peerTypingTimer);
-    typingIndicator.hidden = payload.typing !== true;
-    if (payload.typing === true) peerTypingTimer = setTimeout(() => { typingIndicator.hidden = true; }, 3500);
-  }).subscribe((status) => { typingReady = status === 'SUBSCRIBED'; });
-  const signalTyping = (typing) => {
-    if (!typingReady || !typingChannel) return;
-    typingChannel.send({ type: 'broadcast', event: 'typing', payload: { from: me.id, typing } }).catch(() => {});
+  timer = setInterval(() => { if (!document.hidden) load(); }, 5000);
+  const messageField = $('input[name=t]'), sendMessageButton = $('#sendmsg'), voiceButton = $('#mic');
+  if (!me.is_owner && firstHint()) { const note = $('.note'); note.textContent = quotaText(); note.hidden = false; }
+
+  // « … écrit » : signalé à l'autre tant que l'on tape, éteint dès que l'on s'arrête
+  let channel = null, peerTimer = null, idleTimer = null, lastSignal = 0;
+  const signal = (event, payload) => {
+    if (!channel || channel !== typingChannel || channel.state !== 'joined') return false;
+    channel.send({ type: 'broadcast', event, payload: { from: me.id, ...payload } });
+    return true;
   };
   const stopTyping = () => {
-    clearTimeout(typingIdleTimer);
-    if (typingActive) { typingActive = false; signalTyping(false); }
+    clearTimeout(idleTimer);
+    if (lastSignal) { lastSignal = 0; signal('typing', { typing: false }); }
   };
-  timer = setInterval(load, 5000);
-  on('#back', 'click', () => views.chats());
-  const messageField = $('input[name=t]'), sendMessageButton = $('#sendmsg'), voiceButton = $('#mic');
+  channelGone.then(() => {
+    if (!box.isConnected) return;
+    dropTyping();
+    channel = typingChannel = sb.channel(`kisora-typing:${[me.id, id].sort().join(':')}`, { config: { broadcast: { self: false } } });
+    channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
+      if (payload?.from !== id || !box.isConnected) return;
+      clearTimeout(peerTimer);
+      const follow = atBottom();
+      typingIndicator.hidden = payload.typing !== true;
+      if (follow) bottom();
+      if (payload.typing === true) peerTimer = setTimeout(hideTyping, 4000);
+    });
+    // Un message vient de partir de l'autre côté : on l'affiche sans attendre
+    channel.on('broadcast', { event: 'sent' }, ({ payload }) => {
+      if (payload?.from !== id || !box.isConnected) return;
+      clearTimeout(peerTimer); hideTyping(); wipe(); load();
+    });
+    channel.subscribe();
+  });
+
+  announce = () => signal('sent', {});
   const syncChatComposer = () => {
     const writing = Boolean(messageField.value.trim());
     sendMessageButton.hidden = !writing;
@@ -1492,30 +1648,41 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   };
   messageField.addEventListener('input', () => {
     syncChatComposer();
-    if (messageField.value.trim()) {
-      const now = Date.now();
-      if (!typingActive || now - typingLastSent > 1800) { typingActive = true; typingLastSent = now; signalTyping(true); }
-      clearTimeout(typingIdleTimer);
-      typingIdleTimer = setTimeout(stopTyping, 1800);
-    } else stopTyping();
+    if (!messageField.value.trim()) return stopTyping();
+    const now = Date.now();
+    if (now - lastSignal > 1500 && signal('typing', { typing: true })) lastSignal = now;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(stopTyping, 2500);
   });
+  messageField.addEventListener('blur', stopTyping);
+  sendMessageButton.addEventListener('pointerdown', (e) => e.preventDefault());   // le clavier reste ouvert
   syncChatComposer();
+  let sending = false;
   on('form.send', 'submit', async (e, f) => {
     e.preventDefault();
-    const { error } = await sb.rpc('send_message', { target: id, txt: f.t.value });
+    const txt = f.t.value.trim();
+    if (!txt || sending) return;
+    sending = true;
+    const reply = replyTo;
+    let { error } = await (reply ? sb.rpc('send_reply', { target: id, txt, reply }) : sb.rpc('send_message', { target: id, txt }));
+    if (error && reply && (error.code === 'PGRST202' || /send_reply/.test(error.message))) {
+      ({ error } = await sb.rpc('send_message', { target: id, txt }));
+      if (!error) toast('Message envoyé sans la citation', 'help');
+    }
+    sending = false;
     if (error) {
       const note = $('.note');
       if (note && /(attendez.*réponse|limite.*message|quota|jeton|sans match)/i.test(error.message)) {
         note.textContent = `${error.message}. ${me.is_owner ? '' : quotaText()}`;
         note.hidden = false;
         note.classList.add('warn');
-
         return;
       }
       return toast(error.message, 'help');
     }
-    stopTyping();
-    f.reset(); syncChatComposer(); await reload(); load();
+    stopTyping(); stopReply();
+    announce();
+    f.reset(); syncChatComposer(); load(); reload();
   });
   on('#chat-menu-toggle', 'click', (_, el) => {
     const menu = $('#chat-menu');
@@ -1557,7 +1724,7 @@ async function start() {
   if (saved) { content = saved.content || {}; free = saved.free === true; }
   const before = JSON.stringify([content, free]);
   const fresh = Promise.all([sb.rpc('free_mode'), loadContent()]).then(([r]) => { if (!r.error) { free = r.data === true; keepSite(); } });
-  if (!saved) await fresh;
+  if (!saved) await fresh.catch(() => {});
   // déjà vu : on affiche tout de suite, puis on actualise si quelque chose a changé
   else fresh.then(() => { if (!me && shown === 'landing' && JSON.stringify([content, free]) !== before) landing(); }).catch(() => {});
   const { data: { session } } = await sb.auth.getSession();
@@ -1571,7 +1738,7 @@ async function start() {
   if (q.get('paiement')) {
     const id = q.get('id');
     const res = id ? await fetch(`/api/verify?id=${encodeURIComponent(id)}`).then((r) => r.json()).catch(() => ({})) : {};
-    history.replaceState(null, '', '/');
+    history.replaceState(history.state, '', '/');
     toast(res.status === 'paid' ? 'Paiement confirmé, merci !' : 'Paiement non confirmé pour le moment.');
     return views.offers();
   }
@@ -1591,7 +1758,7 @@ addEventListener('scroll', () => {
 let swipe = null;
 const sideways = (el) => {
   for (; el && el !== app; el = el.parentElement) {
-    if (el.matches('#sheet, .composebar, input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
+    if (el.matches('#sheet, .replybar, .composebar, input, textarea, select, .car, .fresh, .chat, .send, nav, aside')) return true;
     if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   }
   return false;
