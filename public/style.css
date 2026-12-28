@@ -672,3 +672,11 @@ body.in-chat #app{padding-bottom:22px}
   .acc .cols>section{min-width:0}
   .acc>.fold{max-width:760px;margin-left:auto;margin-right:auto}
 }
+
+/* Messages non lus */
+nav button{position:relative}
+.count{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 5px;border-radius:99px;background:#ff2d55;color:#fff;font:800 .62rem/1 Manrope,sans-serif;font-style:normal}
+nav .count{position:absolute;top:2px;left:calc(50% + 4px);box-shadow:0 0 0 2px #1a0c29}
+[data-peer] .count{margin-left:auto;flex:none}
+.side .count{margin-left:auto}
+@media(min-width:1000px) and (hover:hover) and (pointer:fine){nav .count{position:static;box-shadow:none}}
