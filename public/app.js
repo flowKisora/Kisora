@@ -7,7 +7,7 @@ let recovering = location.hash.includes('type=recovery');
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
 const TTL = 30000, memo = new Map(), signed = new Map();
 const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes', 'feed', 'flags_list'];
-const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo'];
+const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo', 'unread'];
 let generation = 0;
 const wipe = () => { generation++; memo.clear(); };
 async function quickFetch(input, init = {}) {
@@ -106,8 +106,48 @@ const soft = async (fn, args) => (await sb.rpc(fn, args)).data || [];
 /* ---------- Présence et notifications ---------- */
 const VAPID_PUBLIC = 'BJs1qJt5JdOw3hUb9LDrfpQGdsp7THJTxJaIf9tOwsrKbBLJAuBz3k4-keORiSZt6kJjc5TkqRqqdx-rKXCLauA';
 let pinger;
+/* Messages non lus : sur l'icône de l'application, sur l'onglet Messages et dans la liste */
+let unreadMap = new Map(), unreadTotal = 0, unreadTimer, unreadAsked = 0;
+function paintCount(el, n) {
+  if (!el) return;
+  let dot = el.querySelector(':scope > .count');
+  if (!n) return dot?.remove();
+  if (!dot) { dot = document.createElement('em'); dot.className = 'count'; el.append(dot); }
+  const text = n > 99 ? '99+' : String(n);
+  if (dot.textContent !== text) dot.textContent = text;
+}
+function paintUnread() {
+  app.querySelectorAll('nav [data-tab=chats], [data-side=chats]').forEach((el) => paintCount(el, unreadTotal));
+  app.querySelectorAll('[data-peer]').forEach((el) => paintCount(el, unreadMap.get(el.dataset.peer) || 0));
+}
+function showBadge(n) {
+  Promise.resolve(n > 0 ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.()).catch(() => {});
+  // plus rien à lire : on retire aussi la notification (c'est elle qui fait le point sur l'icône Android)
+  if (!n) navigator.serviceWorker?.ready.then((r) => r.getNotifications({ tag: 'kisora' })).then((l) => l?.forEach((x) => x.data?.messages && x.close())).catch(() => {});
+}
+async function refreshUnread() {
+  if (!me || document.hidden) return;
+  const ticket = ++unreadAsked;
+  const { data, error } = await sb.rpc('unread');
+  if (error || !data || ticket !== unreadAsked || !me) return;   // non_lus.sql pas encore exécuté : rien ne change
+  unreadMap = new Map(data.map((x) => [x.peer, x.n]));
+  const total = data.reduce((sum, x) => sum + x.n, 0);
+  if (total > unreadTotal) wipe();   // la liste des conversations a changé
+  unreadTotal = total;
+  showBadge(total);
+  paintUnread();
+}
+function stopUnread() { clearInterval(unreadTimer); unreadAsked++; unreadMap = new Map(); unreadTotal = 0; showBadge(0); }
+document.addEventListener('visibilitychange', () => refreshUnread());
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.kisora === 'push') refreshUnread();
+  if (e.data?.kisora === 'open-messages' && me) { turn++; views.chats(); }
+});
 const ping = () => { if (me && document.visibilityState === 'visible') sb.rpc('ping').then(() => {}); };
-function startPing() { clearInterval(pinger); ping(); pinger = setInterval(ping, 60000); }
+function startPing() {
+  clearInterval(pinger); ping(); pinger = setInterval(ping, 60000);
+  clearInterval(unreadTimer); refreshUnread(); unreadTimer = setInterval(refreshUnread, 20000);
+}
 document.addEventListener('visibilitychange', ping);
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -449,7 +489,7 @@ addEventListener('popstate', (e) => {
   }
   syncHistory();
 });
-new MutationObserver(syncHistory).observe(app, { childList: true, subtree: true });
+new MutationObserver(() => { syncHistory(); paintUnread(); }).observe(app, { childList: true, subtree: true });
 new MutationObserver(syncHistory).observe(document.body, { childList: true });
 
 let chatViewportCleanup = null;
@@ -939,7 +979,7 @@ const views = {
       views.account();
     });
     on('[data-t]', 'click', (_, el) => { if (el.dataset.t === 'help') return views.help(); accTab = el.dataset.t; views.account(); });
-    on('#out', 'click', async () => { if (pushOk()) await disablePush(); localStorage.removeItem('kisora-push'); clearInterval(pinger); document.body.classList.remove('owner'); await sb.auth.signOut(); wipe(); signed.clear(); me = null; accTab = 'me'; landing(); });
+    on('#out', 'click', async () => { if (pushOk()) await disablePush(); localStorage.removeItem('kisora-push'); clearInterval(pinger); stopUnread(); document.body.classList.remove('owner'); await sb.auth.signOut(); wipe(); signed.clear(); me = null; accTab = 'me'; landing(); });
     on('#file', 'change', async (_, el) => {
       if (!el.files[0]) return;
       toast('Envoi en cours…', 'clock');
@@ -1432,7 +1472,7 @@ function voiceRecorder(peer, canTalk) {
   return state;
 }
 
-const convItems = (list, urls, current, bmap) => list.map((p, i) => `<button class="card item ${p.id === current ? 'sel' : ''}" data-i="${i}"><span class="av" ${bg(urls[i])}></span><span><b>${esc(p.name)}</b>${marks(bmap, p.id)} ${p.urgent ? '<span class="tag">Urgent</span>' : ''}<br><span class="mut">${esc((p.last || 'Nouveau match, dites bonjour').slice(0, 60))}</span></span></button>`).join('') || '<p class="mut">Aucune conversation pour le moment.</p>';
+const convItems = (list, urls, current, bmap) => list.map((p, i) => `<button class="card item ${p.id === current ? 'sel' : ''}" data-i="${i}" data-peer="${p.id}"><span class="av" ${bg(urls[i])}></span><span><b>${esc(p.name)}</b>${marks(bmap, p.id)} ${p.urgent ? '<span class="tag">Urgent</span>' : ''}<br><span class="mut">${esc((p.last || 'Nouveau match, dites bonjour').slice(0, 60))}</span></span></button>`).join('') || '<p class="mut">Aucune conversation pour le moment.</p>';
 const openOnClick = (list) => on('[data-i]', 'click', (_, el) => { const p = list[el.dataset.i]; chat(p.id, p.name); });
 async function sideList(box, current) {
   const list = await rpc('conversations');
@@ -1518,6 +1558,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     const { data: msgs, error } = await sb.rpc('thread', { other: id });
     if (error || !msgs) return;   // connexion coupée : on réessaie au passage suivant, sans alerte répétée
     const theirs = msgs.filter((m) => m.from_id === id);
+    if (!document.hidden && box.isConnected && theirs.some((m) => m.read_at === null)) sb.rpc('mark_read', { other: id }).then(() => refreshUnread());
     if (theirs.length) photoOk = true;
     const urls = await Promise.all(msgs.map((m) => (m.photo ? fileUrl('chat', m.photo) : m.audio ? fileUrl('voice', m.audio) : '')));
     if (ticket !== asked || !box.isConnected) return;
@@ -1746,6 +1787,8 @@ async function start() {
   if (!me || me.banned) { await sb.auth.signOut(); toast('Compte suspendu'); return landing(); }
   startPing();
   if (pushOn()) subscribePush().catch(() => {});
+  const fromNotice = q.has('messages');
+  if (fromNotice) history.replaceState(history.state, '', '/');
   if (q.get('paiement')) {
     const id = q.get('id');
     const res = id ? await fetch(`/api/verify?id=${encodeURIComponent(id)}`).then((r) => r.json()).catch(() => ({})) : {};
@@ -1755,7 +1798,7 @@ async function start() {
   }
   shell('home', me.is_owner ? '<div class="acc board"><h2>Tableau de bord</h2><div class="skel"></div><div class="skel tall"></div></div>'
     : `<div class="home"><header class="hello compose"><span class="av"></span><span class="say">Exprimez-vous…</span></header><div class="skel"></div><div class="skel tall"></div></div>`, me.is_owner ? '<span></span>' : undefined);
-  views.home();
+  if (fromNotice) views.chats(); else views.home();
 }
 let lastY = 0;
 addEventListener('scroll', () => {
