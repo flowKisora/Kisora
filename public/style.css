@@ -336,12 +336,6 @@ h2,h2.center{max-width:none}
 .acc form#info{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:24px;align-items:start}
 .acc form#info>.box:first-child{grid-row:span 2}
 .vipclub,.acc:has(#newtk),.acc:has(.thread){max-width:760px;margin:auto}
-.acc:has(#ad),.acc:has(#texts){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:32px;align-content:start;align-items:start}
-.acc:has(#ad)>:is(.who,.seg),.acc:has(#texts)>:is(.who,.seg){grid-column:1/-1}
-.acc:has(#ad)>h3:nth-of-type(1),.acc:has(#texts)>h3:nth-of-type(1){grid-column:1;grid-row:3}
-.acc:has(#ad)>h3:nth-of-type(2),.acc:has(#texts)>h3:nth-of-type(2){grid-column:2;grid-row:3}
-.acc:has(#ad)>#ad{grid-column:1;grid-row:4/span 3}.acc:has(#ad)>.box{grid-column:2;grid-row:4}.acc:has(#ad)>p{grid-column:2;grid-row:5}
-.acc:has(#texts)>.tiles{grid-column:1;grid-row:4/span 3}.acc:has(#texts)>#texts{grid-column:2;grid-row:4}.acc:has(#texts)>.box:not(.tiles){grid-column:2;grid-row:5}
 .thumb{height:170px}.wide .thumb{height:150px}
 .seg button{flex:1}.seg{border-radius:99px;flex-wrap:nowrap}.acc .seg{max-width:760px}
 .certbox{max-width:760px}.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
@@ -653,3 +647,28 @@ body.in-chat #app{padding-bottom:22px}
 .typing-bubble i:nth-child(3){animation-delay:.28s}
 @keyframes kisora-typing{0%,60%,100%{opacity:.35;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
 @media(prefers-reduced-motion:reduce){.typing-bubble i{animation:none;opacity:.8}}
+
+/* Rubriques dépliantes */
+.fold.box{padding:0;margin:0 0 10px;overflow:hidden}
+.fold>summary{display:flex;align-items:center;gap:12px;padding:14px;cursor:pointer;list-style:none;user-select:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary>.ic{width:20px;height:20px;color:var(--a)}
+.fold>summary>span{flex:1;min-width:0}
+.fold>summary b,.fold>summary small{display:block}
+.fold>summary b{font-size:.92rem}
+.fold>summary small{color:var(--mut);font-size:.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold>summary::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border:solid var(--mut);border-width:0 2px 2px 0;rotate:45deg;translate:0 -2px;transition:rotate .2s}
+.fold[open]>summary::after{rotate:225deg;translate:0 2px}
+.fold-body{padding:0 14px 14px;animation:in .2s ease}
+.fold-body>.box,.fold-body>form>.box{background:none;border:0;padding:0;margin:0 0 8px}
+.fold-body>.certbox{background:none;border:0;padding:0;margin:0}
+.fold-body>.box.switch,.fold-body>form>.box.switch{padding:6px 0}
+.fold-body>.box.req,.fold-body>.box.report{border:1px solid var(--line);padding:12px;margin-bottom:8px}
+.fold-body .btn.main:last-child,.fold-body>form>.btn.main{margin-bottom:0}
+.fold-body>.btn:not(.sm){width:100%}
+.fold-body .tiles{padding:0}
+.fold-body .modwall{margin:0}
+@media(min-width:1000px) and (hover:hover) and (pointer:fine){
+  .acc .cols>section{min-width:0}
+  .acc>.fold{max-width:760px;margin-left:auto;margin-right:auto}
+}
