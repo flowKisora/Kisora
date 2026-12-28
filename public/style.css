@@ -614,12 +614,12 @@ body.in-chat #app{padding-bottom:22px}
   box-shadow:0 10px 26px #0007;
 }
 .post-menu[hidden]{display:none}
-.post-menu .del{
+.post-menu .del,.post-menu .flag{
   display:block;width:100%;padding:10px 12px;border:0;border-radius:9px;
   background:transparent;color:var(--txt);text-align:left;
   font:500 .84rem Manrope,sans-serif;cursor:pointer;
 }
-.post-menu .del:hover,.post-menu .del:focus-visible{background:#ffffff12}
+.post-menu button:hover,.post-menu button:focus-visible{background:#ffffff12}
 #posts .post>img{
   display:block;width:100%;height:auto;max-width:100%;
   max-height:min(70vh,540px);object-fit:contain;
@@ -636,7 +636,6 @@ body.in-chat #app{padding-bottom:22px}
 }
 .post .write-post .ic{width:16px;height:16px;color:var(--a)}
 .post .write-post:hover,.post .write-post:focus-visible{background:#ffffff18;border-color:#ffffff35}
-.post .acts .flag{margin-left:auto}
 @media(max-width:520px){
   #posts .post{padding:14px 14px 16px}
   #posts .post>img{max-height:65vh;border-radius:15px}
