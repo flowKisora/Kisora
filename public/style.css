@@ -680,3 +680,24 @@ nav .count{position:absolute;top:2px;left:calc(50% + 4px);box-shadow:0 0 0 2px #
 [data-peer] .count{margin-left:auto;flex:none}
 .side .count{margin-left:auto}
 @media(min-width:1000px) and (hover:hover) and (pointer:fine){nav .count{position:static;box-shadow:none}}
+
+/* Enregistrement dans le cadran */
+.chat-composer.rec>:not(.recorder){display:none!important}
+.recorder{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.recorder canvas{flex:1;min-width:0;width:0;height:30px}
+.rdot{flex:none;width:8px;height:8px;margin-left:4px;border-radius:50%;background:#ff4d6d;animation:breathe 1s infinite}
+.rtime{flex:none;min-width:30px;font:600 .8rem Manrope,sans-serif;font-variant-numeric:tabular-nums}
+.recorder.paused .rdot{display:none}
+.chat-composer .recorder .rsend{background:var(--g);color:#1b0712}
+.recorder.sending{opacity:.55;pointer-events:none}
+/* Lecteur de note vocale */
+.msg.voice{width:250px;max-width:85%;padding:6px 8px}
+.vnote{display:flex;align-items:center;gap:8px}
+.vplay{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:#ffffff1f;color:inherit;cursor:pointer}
+.msg.me .vplay{background:#1b071222}
+.vplay .ic{width:17px;height:17px}
+.vbars{display:flex;align-items:center;gap:2px;flex:1;min-width:0;height:28px;overflow:hidden}
+.vbars i{flex:1;min-width:1px;height:30%;border-radius:2px;background:currentColor;opacity:.35}
+.vbars i.on{opacity:1}
+.vnote.busy .vbars i{animation:breathe 1s infinite}
+.vtime{flex:none;min-width:30px;font-size:.7rem;font-variant-numeric:tabular-nums;opacity:.85;text-align:right}
