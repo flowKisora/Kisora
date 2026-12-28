@@ -1184,9 +1184,9 @@ async function postCards(list) {
     const canDelete = own || Boolean(me.is_admin);
     return `<article class="post" data-post="${x.id}">
       <div class="post-head">
-        ${canDelete ? `<div class="post-menu-wrap">
+        ${canDelete || !own ? `<div class="post-menu-wrap">
           <button type="button" class="post-menu-toggle" aria-label="Options de la publication" aria-haspopup="menu" aria-expanded="false">⋮</button>
-          <div class="post-menu" role="menu" hidden><button type="button" class="del" role="menuitem">Supprimer</button></div>
+          <div class="post-menu" role="menu" hidden>${own ? '' : '<button type="button" class="flag" role="menuitem">Signaler</button>'}${canDelete ? '<button type="button" class="del" role="menuitem">Supprimer</button>' : ''}</div>
         </div>` : ''}
         <button class="by" ${own ? 'disabled' : `data-author="${x.author}"`}><span class="av" ${bg(avatars[i])}></span><span><b>${esc(x.name)}</b>${marks(bmap, x.author)}<small>${since(x.at)}</small></span></button>
       </div>
@@ -1194,7 +1194,6 @@ async function postCards(list) {
       <div class="acts">
         <button class="plike ${x.liked ? 'on' : ''}" aria-label="J'aime">${ic('heart')}<span>${x.likes || ''}</span></button>
         ${own ? '' : `<button type="button" class="write-post" data-chat-to="${esc(x.author)}" data-chat-name="${esc(x.name)}">${ic('message')}<span>Écrire</span></button>`}
-        ${own ? '' : '<button class="link flag">Signaler</button>'}
       </div>
     </article>`;
   }).join('');
@@ -1245,6 +1244,8 @@ function bindPosts(root) {
       card.remove(); toast('Publication supprimée');
     });
     card.querySelector('.flag')?.addEventListener('click', async () => {
+      card.querySelector('.post-menu').hidden = true;
+      card.querySelector('.post-menu-toggle').setAttribute('aria-expanded', 'false');
       const why = prompt('Motif (ex. : demande d’argent, contenu choquant, faux profil)');
       if (!why || why.length < 3) return;
       const { error } = await sb.rpc('report_post', { post, why });
