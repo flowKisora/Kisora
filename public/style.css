@@ -701,3 +701,10 @@ nav .count{position:absolute;top:2px;left:calc(50% + 4px);box-shadow:0 0 0 2px #
 .vbars i.on{opacity:1}
 .vnote.busy .vbars i{animation:breathe 1s infinite}
 .vtime{flex:none;min-width:30px;font-size:.7rem;font-variant-numeric:tabular-nums;opacity:.85;text-align:right}
+
+
+/* États des messages : envoyé, reçu, lu */
+.msg .ticks{float:right;display:inline-flex;margin:6px -4px -4px 8px;opacity:.62}
+.msg .ticks .ic{width:15px;height:15px;stroke-width:2.4}
+.msg .ticks.read{color:#1685ff;opacity:1}
+.msg.voice .ticks{margin:-8px 0 -4px}

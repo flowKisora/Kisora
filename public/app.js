@@ -7,7 +7,7 @@ let recovering = location.hash.includes('type=recovery');
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
 const TTL = 30000, memo = new Map(), signed = new Map();
 const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes', 'feed', 'flags_list'];
-const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo', 'unread'];
+const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo', 'unread', 'mark_delivered'];
 let generation = 0;
 const wipe = () => { generation++; memo.clear(); };
 async function quickFetch(input, init = {}) {
@@ -134,6 +134,7 @@ async function refreshUnread() {
   const total = data.reduce((sum, x) => sum + x.n, 0);
   if (total > unreadTotal) wipe();   // la liste des conversations a changé
   unreadTotal = total;
+  if (total) sb.rpc('mark_delivered').then(() => {});
   showBadge(total);
   paintUnread();
 }
@@ -1709,6 +1710,15 @@ function firstHint() {
   return true;
 }
 const preview = (m) => (m.photo ? 'Photo' : m.audio ? 'Note vocale' : String(m.body).slice(0, 90));
+const TICKS = { wait: ['clock', 'Envoi en cours'], sent: ['check', 'Envoyé'], got: ['checks', 'Reçu'], read: ['checks', 'Lu'] };
+function paintTicks(el, state) {
+  let mark = el.querySelector(':scope > .ticks');
+  if (!mark) { mark = document.createElement('span'); el.append(mark); }
+  mark.className = `ticks ${state}`;
+  mark.title = TICKS[state][1];
+  mark.setAttribute('aria-label', TICKS[state][1]);
+  mark.innerHTML = ic(TICKS[state][0]);
+}
 async function chat(id, name) {
   const pc = isPC();
   peers.set(id, name);
@@ -1782,6 +1792,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
         if (voice) hydrateNote(voice);
       }
       if (box.children[i] !== el) { box.insertBefore(el, box.children[i] || null); changed = true; }
+      if (m.from_id === me.id) paintTicks(el, m.read_at ? 'read' : m.delivered_at ? 'got' : 'sent');
     });
     while (box.children.length > msgs.length) { box.lastElementChild.remove(); changed = true; }
     first = false;
@@ -1927,12 +1938,19 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     if (!txt || sending) return;
     sending = true;
     const reply = replyTo;
+    const pending = document.createElement('div');
+    pending.className = 'msg me';
+    pending.textContent = txt;
+    paintTicks(pending, 'wait');
+    box.append(pending); bottom();
     let { error } = await (reply ? sb.rpc('send_reply', { target: id, txt, reply }) : sb.rpc('send_message', { target: id, txt }));
     if (error && reply && (error.code === 'PGRST202' || /send_reply/.test(error.message))) {
       ({ error } = await sb.rpc('send_message', { target: id, txt }));
       if (!error) toast('Message envoyé sans la citation', 'help');
     }
     sending = false;
+    if (error) pending.remove();
+    else paintTicks(pending, 'sent');
     if (error) {
       const note = $('.note');
       if (note && /(attendez.*réponse|limite.*message|quota|jeton|sans match)/i.test(error.message)) {
