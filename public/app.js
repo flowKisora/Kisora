@@ -542,6 +542,11 @@ async function annonces() {
   return data || [];
 }
 
+// Rubrique dépliante. Les rubriques ouvertes le restent quand la page se rafraîchit.
+const folds = new Map();
+app.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) folds.set(d.dataset.fold, d.open); }, true);
+const fold = (id, icon, title, note, html, open = false) => `<details class="box fold" data-fold="${id}" ${folds.get(id) ?? open ? 'open' : ''}><summary>${ic(icon)}<span><b>${title}</b>${note ? `<small>${note}</small>` : ''}</span></summary><div class="fold-body">${html}</div></details>`;
+
 const views = {
   async home() {
     const asked = turn;
@@ -709,8 +714,8 @@ const views = {
     const { data: packs } = await sb.from('products').select('*').eq('kind', 'tokens').order('price');
     const { data: hist } = await sb.from('payments').select('amount,status,created_at').order('created_at', { ascending: false }).limit(5);
     shell('offers', `<h2>Abonnements</h2>${tier() ? `<p class="mut">Actif jusqu'au ${new Date(me.plan_until).toLocaleDateString('fr-FR')}. Changer de niveau remplace le temps restant.</p>` : '<p>Choisissez un abonnement pour découvrir les membres.</p>'}
-    ${planCards('buy')}<h2>Recharger des jetons</h2><div class="row">${(packs || []).map((p) => `<button class="btn" data-buy="${p.id}">${esc(p.label)} · ${fcfa(p.price)}</button>`).join('')}</div>
-    <h2>Derniers paiements</h2>${(hist || []).map((h) => `<p class="mut">${new Date(h.created_at).toLocaleDateString('fr-FR')} · ${fcfa(h.amount)} · ${h.status === 'paid' ? 'payé' : 'en attente'}</p>`).join('') || '<p class="mut">Aucun.</p>'}`);
+    ${planCards('buy')}${fold('tokens', 'zap', 'Recharger des jetons', `${me.tokens} jeton(s)`, `<div class="row">${(packs || []).map((p) => `<button class="btn" data-buy="${p.id}">${esc(p.label)} · ${fcfa(p.price)}</button>`).join('')}</div>`)}
+    ${fold('payments', 'clock', 'Derniers paiements', '', `${(hist || []).map((h) => `<p class="mut">${new Date(h.created_at).toLocaleDateString('fr-FR')} · ${fcfa(h.amount)} · ${h.status === 'paid' ? 'payé' : 'en attente'}</p>`).join('') || '<p class="mut">Aucun.</p>'}`)}`);
     on('[data-y]', 'click', (_, el) => { yearly = el.dataset.y === '1'; views.offers(); });
     on('[data-buy]', 'click', (_, el) => buy(el));
   },
@@ -725,9 +730,9 @@ const views = {
     const request = me.invite ? `<div class="box certbox"><b>${ic('crown')} Votre invitation</b><p>Code personnel : ${esc(me.invite.code)}</p><button class="btn main" data-redeem="${esc(me.invite.code)}">${isVip() ? 'Prolonger d\'un mois' : 'Activer mon VIP (1 mois)'}</button></div>` : '';
     if (asked !== turn) return;
     shell('vip', `<div class="acc vipclub"><div class="viphead">${ic('crown')}<h2>VIP Club</h2><p>${isVip() ? `Membre VIP jusqu'au ${new Date(me.vip_until).toLocaleDateString('fr-FR')}` : 'Sur invitation uniquement · 1 mois'}</p></div>
-      <div class="box">${perks.map(([i, t]) => `<div class="perk">${ic(i)}<span>${t}</span></div>`).join('')}</div>
+      ${fold('vip-perks', 'sparkles', 'Vos avantages', `${perks.length} avantages`, perks.map(([i, t]) => `<div class="perk">${ic(i)}<span>${t}</span></div>`).join(''), !isVip())}
       ${isVip() ? `<label class="box switch"><span>Mode discret<small>Visible seulement des personnes que vous avez aimées</small></span><input type="checkbox" id="discreet" ${me.discreet ? 'checked' : ''}></label>
-        <h3>Événements VIP</h3><div class="box">${events.map((a) => `<div class="newsline"><span>${ic('sparkles')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small>${safeLink(a.link) ? `<a href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer">En savoir plus</a>` : ''}</div></div>`).join('') || '<p class="mut">Aucun événement annoncé pour le moment.</p>'}</div>`
+        ${fold('vip-events', 'clock', 'Événements VIP', `${events.length}`, `${events.map((a) => `<div class="newsline"><span>${ic('sparkles')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small>${safeLink(a.link) ? `<a href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer">En savoir plus</a>` : ''}</div></div>`).join('') || '<p class="mut">Aucun événement annoncé pour le moment.</p>'}`, events.length > 0)}`
         : ''}
       ${request}</div>`, '<span></span>');
     const redeem = async (c) => { await rpc('redeem_vip', { c }); await reload(); toast('Bienvenue au VIP Club'); views.vip(); };
@@ -806,49 +811,54 @@ const views = {
     const group = (title, keys) => `<details class="ln"><summary><small>${title}</small><span>${keys.map((k) => esc(value(k))).join(' · ')}</span></summary>${keys.map((k) => { const l = TEXTS.find((t) => t[0] === k)[1]; return `<label>${l}<input name="${k}" maxlength="200" value="${esc(value(k))}"></label>`; }).join('')}</details>`;
 
     const panels = {
-      me: () => me.is_owner ? `<div class="box certbox"><b>${ic('shield')} Compte de gestion</b><p class="mut">Ce compte administre KISORA. Il n'apparaît pas parmi les membres, et vos messages sont signés « Assistance KISORA ».</p></div><div class="box certbox"><b>${ic('zap')} Notifications ${pushOn() ? 'activées' : 'désactivées'}</b>${pushOk() ? `<button type="button" class="btn ${pushOn() ? '' : 'main'}" id="push">${pushOn() ? 'Désactiver' : 'Activer les notifications'}</button>` : ''}</div>` : `${certBox()}<h3>Mes informations</h3><div class="box certbox">${!pushOk() ? `<b>${ic('zap')} Notifications</b><small>Sur iPhone, installez d'abord l'application (iOS 16.4 ou plus).</small>` : `<b>${ic('zap')} Notifications ${pushOn() ? 'activées' : 'désactivées'}</b><button type="button" class="btn ${pushOn() ? '' : 'main'}" id="push">${pushOn() ? 'Désactiver' : 'Activer les notifications'}</button>`}</div>
-      <label class="box switch"><span>Masquer mon statut en ligne<small>Les membres ne verront pas le point vert</small></span><input type="checkbox" id="hideon" ${me.hide_online ? 'checked' : ''}></label><form id="info"><div class="box">
+      me: () => {
+        const pushNote = !pushOk() ? 'Non disponibles ici' : pushOn() ? 'Activées' : 'Désactivées';
+        const pushHtml = !pushOk() ? '<p class="mut">Sur iPhone, installez d\'abord l\'application (iOS 16.4 ou plus).</p>' : `<button type="button" class="btn ${pushOn() ? '' : 'main'}" id="push">${pushOn() ? 'Désactiver les notifications' : 'Activer les notifications'}</button>`;
+        if (me.is_owner) return fold('owner', 'shield', 'Compte de gestion', 'À quoi sert ce compte', '<p class="mut">Ce compte administre KISORA. Il n\'apparaît pas parmi les membres, et vos messages sont signés « Assistance KISORA ».</p>') + fold('push', 'zap', 'Notifications', pushNote, pushHtml);
+        const certState = me.certified ? 'Profil certifié' : myReq?.status === 'pending' ? 'En attente' : 'Non certifié · payante';
+        return `${hasCert ? fold('cert', 'badge', 'Certification', certState, certBox()) : ''}${fold('push', 'zap', 'Notifications', pushNote, pushHtml)}${fold('privacy', 'eye', 'Confidentialité', 'Statut en ligne', `<label class="box switch"><span>Masquer mon statut en ligne<small>Les membres ne verront pas le point vert</small></span><input type="checkbox" id="hideon" ${me.hide_online ? 'checked' : ''}></label>`)}${fold('info', 'user', 'Mes informations', 'Pseudo, ville, téléphone, à propos', `<form id="info"><div class="box">
         <label class="field">Pseudo<input name="name" value="${esc(me.name)}" required minlength="2" maxlength="40"></label>
         <label class="field">Pays${countrySelect(me.country, 'Choisir', '')}</label><label class="field">Ville<input name="city" value="${esc(me.city)}" maxlength="60" placeholder="Votre ville"></label>
         <label class="field">Téléphone<input name="phone" type="tel" inputmode="tel" maxlength="22" value="${esc(me.phone || '')}" placeholder="Pour vous connecter avec"></label>
         <label class="field">À propos<textarea name="bio" rows="3" maxlength="500" placeholder="Quelques mots sur vous">${esc(me.bio)}</textarea></label>
         <label class="field">Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label class="box switch"><span>Sans prise de tête<small>Visible de ceux qui l'ont aussi activé</small></span><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}></label>
-        <button class="btn main">Enregistrer</button></form>`,
-      vipadm: () => `<div class="cols"><section><h3>Inviter un membre</h3><form id="vfind"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="vlist"></div>
-        <p class="mut">Le VIP Club est invisible pour les autres membres. Pour le proposer (prix, numéro de paiement), utilisez la Diffusion.</p></section>
-        <section><h3>Invitations envoyées</h3><div class="box">${codes.slice(0, 20).map((c) => `<div class="code"><span><b>${esc(c.code)}</b><small class="${c.used_at ? '' : 'ok'}">${c.used_at ? 'Activée' : 'En attente d\'activation'}</small></span></div>`).join('') || '<p class="mut">Aucune invitation.</p>'}</div></section></div>`,
-      cast: () => `<div class="cols"><section><h3>Nouveau message aux membres</h3><form id="cast"><div class="box">
+        <button class="btn main">Enregistrer</button></form>`)}`;
+      },
+      vipadm: () => `<div class="cols"><section>${fold('vip-invite', 'userPlus', 'Inviter un membre', 'Chercher par pseudo', `<form id="vfind"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="vlist"></div>
+        <p class="mut">Le VIP Club est invisible pour les autres membres. Pour le proposer (prix, numéro de paiement), utilisez la Diffusion.</p>`)}</section>
+        <section>${fold('vip-sent', 'crown', 'Invitations envoyées', `${codes.length}`, `<div class="box">${codes.slice(0, 20).map((c) => `<div class="code"><span><b>${esc(c.code)}</b><small class="${c.used_at ? '' : 'ok'}">${c.used_at ? 'Activée' : 'En attente d\'activation'}</small></span></div>`).join('') || '<p class="mut">Aucune invitation.</p>'}</div>`)}</section></div>`,
+      cast: () => `<div class="cols"><section>${fold('cast-new', 'megaphone', 'Nouveau message aux membres', 'Par pays ou par ville', `<form id="cast"><div class="box">
         <label class="field">Titre<input name="title" required maxlength="60" placeholder="Ex. : Offre VIP Club"></label>
         <label class="field">Message<textarea name="body" rows="5" required maxlength="500" placeholder="Prix, numéro de paiement, date..."></textarea></label>
         <label class="field">Pays${countrySelect('', 'Tous les pays', '')}</label>
         <label class="field">Ville (vide = toutes)<input name="city" maxlength="60"></label></div>
-        <button class="btn main">Envoyer</button></form><p class="mut">Le message s'affiche 30 jours sur l'accueil des membres visés, avec une notification.</p></section>
-        <section><h3>Messages envoyés</h3><div class="box">${sent.map((c) => `<div class="code"><span><b>${esc(c.title)}</b><small>${esc(c.city || c.country || 'Tous les membres')} · ${new Date(c.created_at).toLocaleDateString('fr-FR')}</small></span><button class="btn sm" data-uncast="${c.id}" aria-label="Supprimer">${ic('trash')}</button></div>`).join('') || '<p class="mut">Aucun message.</p>'}</div></section></div>`,
-      reports: () => `<div class="modwall"><h3>Publications récentes</h3>${wall || '<p class="mut">Aucune publication.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</div><h3>Signalements</h3>${reports.map((r) => `<div class="box report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Aucun signalement à traiter.</p>'}`,
-      ads: () => `<h3>Nouvelle annonce</h3><form id="ad"><div class="box">
+        <button class="btn main">Envoyer</button></form><p class="mut">Le message s'affiche 30 jours sur l'accueil des membres visés, avec une notification.</p>`)}</section>
+        <section>${fold('cast-sent', 'message', 'Messages envoyés', `${sent.length}`, `<div class="box">${sent.map((c) => `<div class="code"><span><b>${esc(c.title)}</b><small>${esc(c.city || c.country || 'Tous les membres')} · ${new Date(c.created_at).toLocaleDateString('fr-FR')}</small></span><button class="btn sm" data-uncast="${c.id}" aria-label="Supprimer">${ic('trash')}</button></div>`).join('') || '<p class="mut">Aucun message.</p>'}</div>`)}</section></div>`,
+      reports: () => `${fold('mod-wall', 'image', 'Publications récentes', `${posts.length}`, `<div class="modwall">${wall || '<p class="mut">Aucune publication.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</div>`)}${fold('mod-reports', 'flag', 'Signalements', reports.length ? `${reports.length} à traiter` : 'Rien à traiter', `${reports.map((r) => `<div class="box report"><b>${esc(r.name)}</b><p>${esc(r.reason)}</p><button class="btn sm" data-r="${r.id}" data-ban="0">Classer</button> <button class="btn sm main" data-r="${r.id}" data-ban="1">Bannir</button></div>`).join('') || '<p class="mut">Aucun signalement à traiter.</p>'}`, reports.length > 0)}`,
+      ads: () => `<div class="cols"><section>${fold('ad-new', 'plus', 'Nouvelle annonce', 'Publicité, actualité ou événement VIP', `<form id="ad"><div class="box">
         <label class="field">Type<select name="kind"><option value="ad">Publicité (À la une)</option><option value="news">Actualité KISORA</option><option value="vip">Événement VIP (réservé aux VIP)</option></select></label>
         <label class="field">Titre<input name="title" required maxlength="60" placeholder="Nom ou titre"></label>
         <label class="field">Texte<input name="body" maxlength="140" placeholder="Une courte phrase"></label>
         <label class="field">Lien (facultatif)<input name="link" type="url" pattern="https://.*" maxlength="300" placeholder="https://..."></label>
         <label class="field">Dernier jour d'affichage (facultatif)<input name="ends_on" type="date" min="${today()}"></label>
         <label class="field">Image (publicité)<input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label></div>
-        <button class="btn main">Publier</button></form>
-        <h3>Mes annonces</h3><div class="box">${list.map((a) => `<div class="code"><span><b>${esc(a.title)}</b><small>${a.kind === 'ad' ? 'Publicité' : a.kind === 'vip' ? 'Événement VIP' : 'Actualité'} · ${!a.active ? 'Masquée' : !live(a) ? 'Expirée' : a.ends_on ? `Jusqu'au ${new Date(a.ends_on).toLocaleDateString('fr-FR')}` : 'Affichée'}</small></span><span class="tools"><button class="btn sm" data-toggle="${a.id}">${a.active ? 'Masquer' : 'Afficher'}</button><button class="btn sm" data-del="${a.id}" aria-label="Supprimer">${ic('trash')}</button></span></div>`).join('') || '<p class="mut">Aucune annonce.</p>'}</div>
-        <p class="mut">Les 3 publicités et les 5 actualités les plus récentes sont affichées.</p>`,
-      certif: () => `<div class="cols"><section><h3>Message de paiement</h3><form id="cmsg"><div class="box">
+        <button class="btn main">Publier</button></form>`)}</section>
+        <section>${fold('ad-list', 'sparkles', 'Mes annonces', `${list.length}`, `<div class="box">${list.map((a) => `<div class="code"><span><b>${esc(a.title)}</b><small>${a.kind === 'ad' ? 'Publicité' : a.kind === 'vip' ? 'Événement VIP' : 'Actualité'} · ${!a.active ? 'Masquée' : !live(a) ? 'Expirée' : a.ends_on ? `Jusqu'au ${new Date(a.ends_on).toLocaleDateString('fr-FR')}` : 'Affichée'}</small></span><span class="tools"><button class="btn sm" data-toggle="${a.id}">${a.active ? 'Masquer' : 'Afficher'}</button><button class="btn sm" data-del="${a.id}" aria-label="Supprimer">${ic('trash')}</button></span></div>`).join('') || '<p class="mut">Aucune annonce.</p>'}</div>
+        <p class="mut">Les 3 publicités et les 5 actualités les plus récentes sont affichées.</p>`)}</section></div>`,
+      certif: () => `<div class="cols"><section>${fold('cert-msg', 'pencil', 'Message de paiement', 'Envoyé avec chaque demande', `<form id="cmsg"><div class="box">
         <label class="field">Envoyé à chaque membre qui demande la certification (montant et numéro de paiement)<textarea name="msg" rows="5" maxlength="500" required>${esc(content.certif_msg || CERT_MSG)}</textarea></label></div>
-        <button class="btn main">Enregistrer le message</button></form>
-        ${me.is_owner ? `<h3>Certifier un membre (sans demande)</h3><form id="direct"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="directlist"></div>` : ''}</section>
-        <section><h3>Demandes en attente (${requests.length})</h3>${requests.map((r, i) => `<div class="box req"><b>${esc(r.name)}, ${r.age}</b><small>${r.city ? `${esc(r.city)} · ` : ''}Demande du ${new Date(r.at).toLocaleDateString('fr-FR')} · Geste demandé : ${esc(r.gesture)}</small>
+        <button class="btn main">Enregistrer le message</button></form>`)}
+        ${me.is_owner ? fold('cert-direct', 'userPlus', 'Certifier un membre', 'Sans demande', `<form id="direct"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="directlist"></div>`) : ''}</section>
+        <section>${fold('cert-reqs', 'badge', 'Demandes en attente', `${requests.length}`, `${requests.map((r, i) => `<div class="box req"><b>${esc(r.name)}, ${r.age}</b><small>${r.city ? `${esc(r.city)} · ` : ''}Demande du ${new Date(r.at).toLocaleDateString('fr-FR')} · Geste demandé : ${esc(r.gesture)}</small>
         <div class="pair"><figure><a href="${esc(reqPhotos[i])}" target="_blank" rel="noopener"><span ${bg(reqPhotos[i])}></span></a><figcaption>Photo de profil</figcaption></figure><figure><a href="${esc(reqSelfies[i])}" target="_blank" rel="noopener"><span ${bg(reqSelfies[i])}></span></a><figcaption>Selfie</figcaption></figure></div>
-        <button class="btn sm main" data-cert="${i}" data-ok="1">Paiement reçu : certifier</button> <button class="btn sm" data-cert="${i}" data-ok="0">Refuser</button></div>`).join('') || '<p class="mut">Aucune demande.</p>'}</section></div>`,
-      team: () => `<div class="cols"><section><h3>Administrateurs adjoints (${team.length}/3)</h3><div class="box">${team.map(person).join('') || '<p class="mut">Aucun adjoint pour le moment.</p>'}</div></section>
-        <section><h3>Nommer un membre</h3><form id="find"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form>
+        <button class="btn sm main" data-cert="${i}" data-ok="1">Paiement reçu : certifier</button> <button class="btn sm" data-cert="${i}" data-ok="0">Refuser</button></div>`).join('') || '<p class="mut">Aucune demande.</p>'}`, requests.length > 0)}</section></div>`,
+      team: () => `<div class="cols"><section>${fold('team-list', 'shield', 'Administrateurs adjoints', `${team.length} sur 3`, `<div class="box">${team.map(person).join('') || '<p class="mut">Aucun adjoint pour le moment.</p>'}</div>`)}</section>
+        <section>${fold('team-add', 'userPlus', 'Nommer un membre', 'Chercher par pseudo', `<form id="find"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form>
         <div id="found"></div>
-        <p class="mut">Les adjoints gèrent le site, les annonces, les signalements et les certifications. Seul vous pouvez nommer ou retirer un admin.</p></section></div>`,
-      admin: () => `<h3>Photos de l'accueil</h3><div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}${tile('imghome', "Fond de l'accueil membre")}${tile('imgpublic', 'Fond avant connexion')}${tile('logo', 'Logo du site')}</div>
-        <h3>Textes de l'accueil</h3><form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>`,
+        <p class="mut">Les adjoints gèrent le site, les annonces, les signalements et les certifications. Seul vous pouvez nommer ou retirer un admin.</p>`)}</section></div>`,
+      admin: () => `<div class="cols"><section>${fold('look-photos', 'camera', 'Photos de l’accueil', 'Images, fonds et logo', `<div class="box tiles">${IMAGES.slice(0, 3).map(([k, l]) => tile(k, l)).join('')}${tile('imgban', 'Bannière')}${tile('imghome', "Fond de l'accueil membre")}${tile('imgpublic', 'Fond avant connexion')}${tile('logo', 'Logo du site')}</div>`)}</section>
+        <section>${fold('look-texts', 'pencil', 'Textes de l’accueil', 'Slogan, légendes, bannière', `<form id="texts"><div class="box">${group('Slogan', ['title'])}${group('Sous-titre', ['intro'])}${group('Légendes des photos', ['cap1', 'cap2', 'cap3'])}${group('Bannière', ['ban_title', 'ban_text'])}</div><button class="btn main">Publier les textes</button></form>`)}</section></div>`,
     };
 
     const sub = me.is_owner && accTab !== 'me'; // section du compte de gestion : titre à la place de l'en-tête
