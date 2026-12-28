@@ -546,6 +546,7 @@ function dropTyping() {
 function shell(tab, html, head, key) {
   clearInterval(timer);
   dropTyping();
+  player.pause(); playing = '';
   const tabs = me.is_owner ? OWNER_TABS : TABS.filter(([id]) => (!free || id !== 'offers') && (id !== 'vip' || vipVisible()));
   const current = tab === 'account' ? accTab : tab;
   const inChat = Boolean(key && key.startsWith('chat:'));
@@ -1413,61 +1414,254 @@ function bindComposer() {
 }
 
 // ---------- Note vocale ----------
-function voiceRecorder(peer, canTalk) {
-  const mic = $('#mic'), bar = $('.voicebar');
-  let on_ = false, rec = null, note = null, clock = null;
-  const state = (v) => { on_ = v; mic.classList.toggle('off', !v); mic.title = v ? 'Note vocale' : 'Bientôt disponible'; };
-  const reset = () => {
-    clearInterval(clock);
-    if (rec && rec.state !== 'inactive') { rec.onstop = null; rec.stop(); }
-    rec?.stream.getTracks().forEach((t) => t.stop());
-    if (note) URL.revokeObjectURL(note.url);
-    rec = note = null; bar.hidden = true; bar.innerHTML = '';
-  };
-  const review = (blob) => {
-    note = { blob, url: URL.createObjectURL(blob) };
-    bar.innerHTML = `<audio controls src="${note.url}"></audio><button type="button" class="btn sm no">Annuler</button><button type="button" class="btn sm main ok">Envoyer</button>`;
-    bar.querySelector('.no').onclick = reset;
-    bar.querySelector('.ok').onclick = async (e) => {
-      const b = e.currentTarget, type = note.blob.type.split(';')[0];
-      b.disabled = true;
-      const path = `${me.id}/${peer}/${crypto.randomUUID()}.${{ 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' }[type] || 'webm'}`;
-      const up = await sb.storage.from('voice').upload(path, new Blob([note.blob], { type }), { contentType: type, cacheControl: '31536000' });
-      if (up.error) { b.disabled = false; return toast('Envoi impossible pour le moment', 'help'); }
-      const { error } = await sb.rpc('send_voice', { target: peer, path });
-      if (error) { await sb.storage.from('voice').remove([path]); b.disabled = false; return toast(error.message, 'help'); }
-      reset(); toast('Note vocale envoyée');
-    };
-  };
-  mic.addEventListener('click', async () => {
-    if (!on_) return toast('Notes vocales : bientôt disponible', 'clock');
-    if (!canTalk()) return toast('Possible après sa réponse ou un match', 'help');
-    if (rec || note) return;
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Autorisez le micro pour enregistrer', 'help'); }
-    if (!mic.isConnected || rec) return stream.getTracks().forEach((t) => t.stop());
-    const chunks = [], began = Date.now();
-    try { rec = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }); } catch { stream.getTracks().forEach((t) => t.stop()); return toast('Enregistrement non pris en charge sur cet appareil', 'help'); }
-    rec.ondataavailable = (e) => chunks.push(e.data);
-    rec.onstop = () => {
-      clearInterval(clock);
-      stream.getTracks().forEach((t) => t.stop());
-      const type = rec.mimeType || chunks[0]?.type || 'audio/webm';
-      rec = null;
-      if (bar.isConnected && chunks.length) review(new Blob(chunks, { type }));
-    };
-    rec.start();
-    bar.hidden = false;
-    bar.innerHTML = `<i></i><span>0:00</span><button type="button" class="btn sm no">Annuler</button><button type="button" class="btn sm main ok">Terminer</button>`;
-    bar.querySelector('.no').onclick = reset;
-    bar.querySelector('.ok').onclick = () => rec?.stop();
-    clock = setInterval(() => {
-      const sec = Math.floor((Date.now() - began) / 1000);
-      if (!mic.isConnected) return reset();   // on a quitté la discussion : le micro s'éteint
-      bar.querySelector('span').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-      if (sec >= 60) rec?.stop();
-    }, 250);
+
+/* ---------- Notes vocales ---------- */
+const clockText = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const BARS = 34;
+const audioContext = () => new (window.AudioContext || window.webkitAudioContext)();
+
+// Un appui sur ce bouton agit tout de suite, sans replier le clavier ni perdre l'appui
+function tap(button, action) {
+  button.addEventListener('mousedown', (e) => e.preventDefault());
+  button.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    const t = e.changedTouches[0], box = button.getBoundingClientRect();
+    if (t.clientX >= box.left - 12 && t.clientX <= box.right + 12 && t.clientY >= box.top - 12 && t.clientY <= box.bottom + 12) action();
+  }, { passive: false });
+  button.addEventListener('click', action);
+}
+
+/* Lecture : chaque note est téléchargée une fois, sa durée et son spectre sont mesurés ici */
+const notes = new Map(), player = new Audio();
+let playing = '';
+function loadNote(path) {
+  let hit = notes.get(path);
+  if (hit) return hit;
+  hit = (async () => {
+    const link = await fileUrl('voice', path);
+    if (!link) throw new Error('lien');
+    const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 20000);
+    let data;
+    try {
+      const r = await fetch(link, { signal: stop.signal });
+      if (!r.ok) throw new Error('fichier');
+      data = await r.blob();
+    } finally { clearTimeout(limit); }
+    const type = { m4a: 'audio/mp4', ogg: 'audio/ogg' }[path.split('.').pop()] || 'audio/webm';
+    const note = { url: URL.createObjectURL(new Blob([data], { type })), seconds: 0, peaks: null };
+    try {
+      const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const bytes = await data.arrayBuffer();
+      const sound = await new Promise((ok, no) => new Offline(1, 1, 44100).decodeAudioData(bytes, ok, no));
+      const wave = sound.getChannelData(0), step = Math.max(1, Math.floor(wave.length / BARS));
+      const raw = Array.from({ length: BARS }, (_, i) => {
+        let sum = 0, n = 0;
+        for (let k = i * step; k < (i + 1) * step && k < wave.length; k += 16, n++) sum += wave[k] * wave[k];
+        return Math.sqrt(sum / (n || 1));
+      });
+      const top = Math.max(...raw, 0.01);
+      note.peaks = raw.map((v) => Math.max(0.1, v / top));
+      note.seconds = sound.duration;
+    } catch { /* format non mesurable ici : la lecture reste possible */ }
+    return note;
+  })();
+  notes.set(path, hit);
+  hit.catch(() => { notes.delete(path); signed.delete(`voice:${path}`); });
+  return hit;
+}
+const noteMarkup = (path) => `<div class="vnote" data-path="${esc(path)}"><button type="button" class="vplay" aria-label="Écouter la note vocale">${ic('play')}</button><span class="vbars">${'<i></i>'.repeat(BARS)}</span><small class="vtime">…</small></div>`;
+function paintNote(el, note) {
+  const mine = playing === el.dataset.path, done = mine && note.seconds ? player.currentTime / note.seconds : 0;
+  el.querySelectorAll('.vbars i').forEach((bar, i) => {
+    bar.style.height = `${Math.round((note.peaks?.[i] ?? 0.3) * 100)}%`;
+    bar.classList.toggle('on', i / BARS < done);
   });
+  const state = mine && !player.paused ? 'pause' : 'play', button = el.querySelector('.vplay');
+  if (button.dataset.state !== state) { button.dataset.state = state; button.innerHTML = ic(state); }
+  el.querySelector('.vtime').textContent = mine && (player.currentTime > 0 || !note.seconds) ? clockText(player.currentTime) : note.seconds ? clockText(note.seconds) : '';
+}
+function paintPlaying() {
+  app.querySelectorAll('.vnote').forEach((el) => notes.get(el.dataset.path)?.then((note) => paintNote(el, note), () => {}));
+}
+['play', 'pause', 'timeupdate'].forEach((e) => player.addEventListener(e, paintPlaying));
+player.addEventListener('ended', () => { playing = ''; paintPlaying(); });
+function hydrateNote(el) {
+  const button = el.querySelector('.vplay'), time = el.querySelector('.vtime'), path = el.dataset.path;
+  let failed = false;
+  const fetchIt = () => {
+    failed = false; el.classList.add('busy'); time.textContent = '…';
+    return loadNote(path).then((note) => { el.classList.remove('busy'); paintNote(el, note); return note; }, () => {
+      failed = true; el.classList.remove('busy'); button.innerHTML = ic('retry'); button.dataset.state = 'retry'; time.textContent = 'Réessayer';
+    });
+  };
+  button.addEventListener('click', async () => {
+    if (failed) return fetchIt();
+    const note = await loadNote(path).catch(() => null);
+    if (!note) return fetchIt();
+    if (playing === path && !player.paused) return player.pause();
+    if (playing !== path) { playing = path; player.src = note.url; }
+    player.play().catch(() => toast('Lecture impossible sur cet appareil', 'help'));
+    paintPlaying();
+  });
+  fetchIt();
+}
+
+/* Enregistrement : dans le cadran « Votre message » */
+function voiceRecorder(peer, canTalk, sent) {
+  const mic = $('#mic'), composer = $('.chat-composer');
+  let enabled = false, take = null, starting = false;
+  const state = (v) => { enabled = v; mic.classList.toggle('off', !v); mic.title = v ? 'Note vocale' : 'Bientôt disponible'; };
+
+  const close = () => {
+    const t = take;
+    if (!t) return;
+    take = null;
+    clearInterval(t.clock);
+    t.rec.onstop = null;
+    if (t.rec.state !== 'inactive') t.rec.stop();
+    t.stream.getTracks().forEach((track) => track.stop());
+    t.context.close().catch(() => {});
+    t.preview?.pause();
+    if (t.url) URL.revokeObjectURL(t.url);
+    t.panel.remove();
+    composer.classList.remove('rec');
+  };
+  const elapsed = (t) => (t.ms + (t.since ? Date.now() - t.since : 0)) / 1000;
+  const draw = (t, progress = null) => {
+    const canvas = t.canvas, ratio = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w) return;
+    if (canvas.width !== Math.round(w * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+    const g = canvas.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const count = Math.floor(w / 4);
+    // en direct : les derniers sons défilent ; à la réécoute : toute la note
+    const shown = progress === null ? t.levels.slice(-count) : Array.from({ length: Math.min(count, t.levels.length) }, (_, i) => t.levels[Math.floor(i * t.levels.length / Math.min(count, t.levels.length))]);
+    shown.forEach((v, i) => {
+      const size = Math.max(2, v * h), x = progress === null ? w - (shown.length - i) * 4 : i * 4;
+      g.fillStyle = progress === null || i / shown.length < progress ? '#ff5c93' : '#bca9cc88';
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, (h - size) / 2, 2, size, 1); else g.rect(x, (h - size) / 2, 2, size);
+      g.fill();
+    });
+  };
+  const blobOf = (t) => new Blob(t.chunks, { type: (t.rec.mimeType || t.chunks[0]?.type || 'audio/webm').split(';')[0] });
+
+  const upload = async (t) => {
+    const blob = blobOf(t), type = blob.type;
+    const path = `${me.id}/${peer}/${crypto.randomUUID()}.${{ 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' }[type] || 'webm'}`;
+    const up = await sb.storage.from('voice').upload(path, blob, { contentType: type, cacheControl: '31536000' });
+    if (up.error) return 'Envoi impossible pour le moment';
+    const { error } = await sb.rpc('send_voice', { target: peer, path });
+    if (error) { await sb.storage.from('voice').remove([path]); return error.message; }
+    return '';
+  };
+  const send = async () => {
+    const t = take;
+    if (!t || t.sending) return;
+    t.sending = true;
+    t.panel.classList.add('sending');
+    t.preview?.pause();
+    if (t.rec.state !== 'inactive') {
+      t.ms = elapsed(t) * 1000; t.since = 0;
+      await new Promise((done) => { t.rec.onstop = done; t.rec.stop(); });
+    }
+    clearInterval(t.clock);
+    t.stream.getTracks().forEach((track) => track.stop());
+    if (t.ms < 700) { close(); return toast('Note trop courte', 'help'); }
+    const problem = await upload(t).catch(() => 'Envoi impossible pour le moment');
+    if (problem) {   // la note est gardée : on peut réessayer
+      t.sending = false;
+      t.panel.classList.remove('sending');
+      pausedLook(t);
+      return toast(problem, 'help');
+    }
+    close();
+    sent();
+  };
+  const pausedLook = (t) => {
+    t.panel.classList.add('paused');
+    t.panel.querySelector('.rpause').innerHTML = ic(t.rec.state === 'inactive' ? 'play' : 'mic');
+    t.panel.querySelector('.rpause').hidden = t.rec.state === 'inactive';
+    t.panel.querySelector('.rlisten').hidden = false;
+    draw(t, 0);
+  };
+  const pause = async () => {
+    const t = take;
+    if (!t || t.sending || t.rec.state === 'inactive') return;
+    if (t.rec.state === 'paused') {   // reprendre l'enregistrement
+      t.preview?.pause();
+      t.panel.classList.remove('paused');
+      t.panel.querySelector('.rlisten').hidden = true;
+      t.panel.querySelector('.rpause').innerHTML = ic('pause');
+      t.since = Date.now();
+      t.rec.resume();
+      return;
+    }
+    t.ms = elapsed(t) * 1000; t.since = 0;
+    t.rec.pause();
+    await new Promise((done) => { t.got = done; t.rec.requestData(); });
+    if (take !== t) return;
+    if (t.url) URL.revokeObjectURL(t.url);
+    t.url = URL.createObjectURL(blobOf(t));
+    t.preview = new Audio(t.url);
+    const icon = () => { const b = t.panel.querySelector('.rlisten'); b.innerHTML = ic(t.preview.paused ? 'play' : 'pause'); };
+    t.preview.onplay = t.preview.onpause = icon;
+    t.preview.ontimeupdate = () => draw(t, Math.min(1, t.preview.currentTime / (t.ms / 1000)));
+    t.preview.onended = () => { icon(); draw(t, 0); };
+    pausedLook(t);
+    icon();
+  };
+
+  const start = async () => {
+    if (!enabled) return toast('Notes vocales : bientôt disponible', 'clock');
+    if (!canTalk()) return toast('Possible après sa réponse ou un match', 'help');
+    if (take || starting) return;
+    starting = true;
+    player.pause();
+    let context, stream, rec;
+    try {
+      context = audioContext();   // créé pendant l'appui (exigé par iPhone)
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch { context?.close().catch(() => {}); starting = false; return toast('Autorisez le micro pour enregistrer', 'help'); }
+    starting = false;
+    const give = () => { stream.getTracks().forEach((track) => track.stop()); context.close().catch(() => {}); };
+    if (!mic.isConnected) return give();
+    // AAC (lu partout, iPhone compris) quand le téléphone sait le faire
+    const mimeType = ['audio/mp4;codecs=mp4a.40.2', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported?.(m));
+    try { rec = new MediaRecorder(stream, { audioBitsPerSecond: 32000, ...(mimeType ? { mimeType } : {}) }); } catch { give(); return toast('Enregistrement non pris en charge sur cet appareil', 'help'); }
+    const panel = document.createElement('div');
+    panel.className = 'recorder';
+    panel.innerHTML = `<button type="button" class="chat-action rtrash" aria-label="Supprimer">${ic('trash')}</button><button type="button" class="chat-action rlisten" aria-label="Réécouter" hidden>${ic('play')}</button><i class="rdot"></i><span class="rtime">0:00</span><canvas></canvas><button type="button" class="chat-action rpause" aria-label="Pause ou reprise">${ic('pause')}</button><button type="button" class="chat-action rsend" aria-label="Envoyer la note vocale">${ic('send')}</button>`;
+    composer.append(panel);
+    composer.classList.add('rec');
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    context.createMediaStreamSource(stream).connect(analyser);
+    context.resume?.().catch(() => {});
+    const samples = new Uint8Array(analyser.fftSize);
+    const t = take = { rec, stream, context, panel, canvas: panel.querySelector('canvas'), chunks: [], levels: [], ms: 0, since: Date.now() };
+    rec.ondataavailable = (e) => { if (e.data.size) t.chunks.push(e.data); t.got?.(); t.got = null; };
+    t.clock = setInterval(() => {
+      if (!mic.isConnected) return close();   // on a quitté la discussion : le micro s'éteint
+      if (!t.since) return;
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const v of samples) sum += ((v - 128) / 128) ** 2;
+      t.levels.push(Math.min(1, Math.sqrt(sum / samples.length) * 4.5));
+      draw(t);
+      const seconds = elapsed(t);
+      panel.querySelector('.rtime').textContent = clockText(seconds);
+      if (seconds >= 60) pause();
+    }, 90);
+    rec.start(1000);
+    tap(panel.querySelector('.rtrash'), close);
+    tap(panel.querySelector('.rpause'), pause);
+    tap(panel.querySelector('.rsend'), send);
+    panel.querySelector('.rlisten').addEventListener('click', () => (t.preview.paused ? t.preview.play() : t.preview.pause()));
+  };
+  tap(mic, start);
   state(false);
   return state;
 }
@@ -1522,7 +1716,6 @@ async function chat(id, name) {
   <div class="chat"></div>
   <div class="typing-indicator" id="typing-indicator" hidden aria-live="polite"><span class="typing-bubble"><i></i><i></i><i></i></span><span class="typing-label">${esc(name)} écrit…</span></div>
   <div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
-  <div class="voicebar" hidden></div>
   <p class="note" hidden></p>
   <div class="replybar" hidden><span><b></b><small></small></span><button type="button" aria-label="Annuler la réponse">${ic('x')}</button></div>
   <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
@@ -1540,9 +1733,9 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     if (map.get(id)?.support) app.querySelector('.chat-menu-wrap')?.remove();
   });
   const box = $('.chat'), replybar = $('.replybar'), typingIndicator = $('#typing-indicator');
-  let last = '', photoOk = false, replyTo = null, dragging = null, lastFromPeer = 0, asked = 0;
+  let first = true, photoOk = false, replyTo = null, dragging = null, lastFromPeer = 0, asked = 0;
   let byId = new Map();
-  const voiceState = voiceRecorder(id, () => photoOk);
+  const voiceState = voiceRecorder(id, () => photoOk, () => { announce(); load(); });
   const atBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 90;
   const bottom = () => { box.scrollTop = box.scrollHeight; };
   const hideTyping = () => { typingIndicator.hidden = true; };
@@ -1560,22 +1753,40 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     const theirs = msgs.filter((m) => m.from_id === id);
     if (!document.hidden && box.isConnected && theirs.some((m) => m.read_at === null)) sb.rpc('mark_read', { other: id }).then(() => refreshUnread());
     if (theirs.length) photoOk = true;
-    const urls = await Promise.all(msgs.map((m) => (m.photo ? fileUrl('chat', m.photo) : m.audio ? fileUrl('voice', m.audio) : '')));
+    const urls = await Promise.all(msgs.map((m) => (m.photo ? fileUrl('chat', m.photo) : '')));
     if (ticket !== asked || !box.isConnected) return;
     const newest = theirs.at(-1)?.id || 0;
     if (newest > lastFromPeer) { if (lastFromPeer) hideTyping(); lastFromPeer = newest; }
     byId = new Map(msgs.map((m) => [m.id, m]));
-    const html = msgs.map((m, i) => `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}" data-id="${m.id}">${quote(m)}${m.urgent ? ic('zap') + ' ' : ''}${m.photo
-      ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : m.audio ? (urls[i] ? `<audio controls preload="none" src="${esc(urls[i])}"></audio>` : 'Note vocale indisponible') : esc(m.body)}</div>`).join('');
-    // on ne coupe ni une note vocale en cours d'écoute, ni un balayage
-    if (html === last || dragging || [...box.querySelectorAll('audio')].some((a) => !a.paused)) return;
-    const follow = !last || atBottom(), at = box.scrollTop;
-    box.innerHTML = last = html;
-    if (follow) bottom(); else box.scrollTop = at;
-    box.querySelectorAll('img').forEach((el) => {
-      el.addEventListener('load', () => { if (follow) bottom(); }, { once: true });
-      el.addEventListener('click', () => viewer(el.src));
+    if (dragging) return;   // on ne coupe pas un balayage
+    const follow = first || atBottom(), at = box.scrollTop;
+    const drawn = new Map([...box.children].map((el) => [el.dataset.id, el]));
+    let changed = false;
+    msgs.forEach((m, i) => {
+      const html = `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}" data-id="${m.id}">${quote(m)}${m.urgent ? ic('zap') + ' ' : ''}${m.photo
+        ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : m.audio ? noteMarkup(m.audio) : esc(m.body)}</div>`;
+      let el = drawn.get(String(m.id));
+      if (!el || el.source !== html) {
+        const holder = document.createElement('template');
+        holder.innerHTML = html;
+        const fresh = holder.content.firstElementChild;
+        fresh.source = html;
+        el?.replaceWith(fresh);
+        el = fresh;
+        changed = true;
+        el.querySelectorAll('img').forEach((img) => {
+          img.addEventListener('load', () => { if (follow) bottom(); }, { once: true });
+          img.addEventListener('click', () => viewer(img.src));
+        });
+        const voice = el.querySelector('.vnote');
+        if (voice) hydrateNote(voice);
+      }
+      if (box.children[i] !== el) { box.insertBefore(el, box.children[i] || null); changed = true; }
     });
+    while (box.children.length > msgs.length) { box.lastElementChild.remove(); changed = true; }
+    first = false;
+    if (!changed) return;
+    if (follow) bottom(); else box.scrollTop = at;
   };
 
   // Répondre à un message précis : balayer celui de l'autre de gauche à droite, le sien de droite à gauche
@@ -1592,7 +1803,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   replybar.querySelector('button').addEventListener('click', stopReply);
   box.addEventListener('touchstart', (e) => {
     const el = e.target.closest('.msg'), t = e.touches[0];
-    dragging = el && e.touches.length === 1 && !e.target.closest('audio')
+    dragging = el && e.touches.length === 1 && !e.target.closest('.vplay')
       ? { el, x: t.clientX, y: t.clientY, dir: el.classList.contains('me') ? -1 : 1, move: 0, side: false } : null;
   }, { passive: true });
   box.addEventListener('touchmove', (e) => {
@@ -1617,7 +1828,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   };
   box.addEventListener('touchend', () => release(true));
   box.addEventListener('touchcancel', () => release(false));
-  box.addEventListener('dblclick', (e) => { const el = e.target.closest('.msg'); if (el) startReply(el); });   // ordinateur
+  box.addEventListener('dblclick', (e) => { const el = !e.target.closest('.vplay') && e.target.closest('.msg'); if (el) startReply(el); });   // ordinateur
   box.addEventListener('click', (e) => {
     const q = e.target.closest('.quote');
     const target = q && box.querySelector(`.msg[data-id="${q.dataset.q}"]`);
@@ -1707,7 +1918,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     idleTimer = setTimeout(stopTyping, 2500);
   });
   messageField.addEventListener('blur', stopTyping);
-  sendMessageButton.addEventListener('pointerdown', (e) => e.preventDefault());   // le clavier reste ouvert
+  tap(sendMessageButton, (e) => { e?.preventDefault(); $('form.send').requestSubmit(); });   // le clavier reste ouvert
   syncChatComposer();
   let sending = false;
   on('form.send', 'submit', async (e, f) => {
