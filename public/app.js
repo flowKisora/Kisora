@@ -186,7 +186,7 @@ async function disablePush() {
   } catch { /* rien à retirer */ }
 }
 // Champ mot de passe avec l'œil pour vérifier la saisie
-const passwordInput = (attrs) => `<span class="pw"><input name="password" type="password" required ${attrs}><button type="button" class="eye" aria-label="Afficher le mot de passe">${ic('eye')}</button></span>`;
+const passwordInput = (attrs, name = 'password') => `<span class="pw"><input name="${name}" type="password" required ${attrs}><button type="button" class="eye" aria-label="Afficher le mot de passe">${ic('eye')}</button></span>`;
 app.addEventListener('click', (e) => {
   const b = e.target.closest('.eye');
   if (!b) return;
@@ -319,10 +319,19 @@ function login() {
   on('#aid', 'click', guestHelp);
   on('#forgot', 'click', async () => {
     const email = $('input[name=login]').value.trim();
-    if (!email.includes('@')) return toast('Écrivez d\'abord votre e-mail ci-dessus', 'help');
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
-    if (error) return toast('Envoi impossible pour le moment. Contactez l\'assistance.', 'help');
-    toast('Si ce compte existe, un e-mail vient d\'être envoyé.');
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return toast('Saisissez votre adresse e-mail dans le champ de connexion.', 'help');
+    const button = $('#forgot');
+    button.disabled = true;
+    button.textContent = 'Envoi en cours…';
+    try {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' });
+      if (error) throw error;
+      toast('Si cette adresse correspond à un compte, un e-mail de réinitialisation a été envoyé.');
+    } catch (error) {
+      toast('Impossible d’envoyer le lien. Réessayez plus tard.', 'help');
+    } finally {
+      if (button.isConnected) { button.disabled = false; button.textContent = 'Mot de passe oublié ?'; }
+    }
   });
   on('form', 'submit', async (e, f) => {
     e.preventDefault();
@@ -394,12 +403,35 @@ function guestHelp() {
   });
 }
 function newPassword() {
-  app.innerHTML = `<div class="top">${logo()}</div><h2 class="center">Nouveau mot de passe</h2><form><label>8 caractères minimum${passwordInput('minlength="8" autocomplete="new-password"')}</label><button class="btn main">Enregistrer</button></form>`;
-  on('form', 'submit', async (e, f) => {
+  app.innerHTML = `<div class="top">${logo()}</div>
+    <section class="auth-card">
+      <h2 class="center">Nouveau mot de passe</h2>
+      <p class="mut center">Choisissez un nouveau mot de passe pour votre compte KISORA.</p>
+      <form id="reset-password-form">
+        <label>Nouveau mot de passe (8 caractères minimum)${passwordInput('minlength="8" autocomplete="new-password"')}</label>
+        <label>Confirmer le nouveau mot de passe${passwordInput('minlength="8" autocomplete="new-password"', 'confirm_password')}</label>
+        <button class="btn main" type="submit">Enregistrer mon nouveau mot de passe</button>
+      </form>
+    </section>`;
+  on('#reset-password-form', 'submit', async (e, f) => {
     e.preventDefault();
-    const { error } = await sb.auth.updateUser({ password: new FormData(f).get('password') });
-    if (error) return toast('Mot de passe refusé, choisissez-en un autre', 'help');
-    recovering = false; history.replaceState(history.state, '', '/'); toast('Mot de passe modifié'); start();
+    const values = Object.fromEntries(new FormData(f));
+    if (!values.password || values.password.length < 8) return toast('Le mot de passe doit contenir au moins 8 caractères.', 'help');
+    if (values.password !== values.confirm_password) return toast('Les deux mots de passe ne correspondent pas.', 'help');
+    const button = f.querySelector('button[type="submit"]');
+    button.disabled = true;
+    button.textContent = 'Enregistrement…';
+    const { error } = await sb.auth.updateUser({ password: values.password });
+    if (error) {
+      button.disabled = false;
+      button.textContent = 'Enregistrer mon nouveau mot de passe';
+      return toast('Le lien est peut-être expiré. Demandez un nouveau lien de réinitialisation.', 'help');
+    }
+    recovering = false;
+    history.replaceState(history.state, '', '/');
+    await sb.auth.signOut();
+    toast('Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe.');
+    login();
   });
 }
 
