@@ -702,9 +702,40 @@ nav .count{position:absolute;top:2px;left:calc(50% + 4px);box-shadow:0 0 0 2px #
 .vnote.busy .vbars i{animation:breathe 1s infinite}
 .vtime{flex:none;min-width:30px;font-size:.7rem;font-variant-numeric:tabular-nums;opacity:.85;text-align:right}
 
-
-/* États des messages : envoyé, reçu, lu */
-.msg .ticks{float:right;display:inline-flex;margin:6px -4px -4px 8px;opacity:.62}
+/* Envoyé, reçu, lu */
+.msg .ticks{float:right;display:inline-flex;margin:6px -4px -4px 8px;opacity:.6}
 .msg .ticks .ic{width:15px;height:15px;stroke-width:2.4}
 .msg .ticks.read{color:#1685ff;opacity:1}
 .msg.voice .ticks{margin:-8px 0 -4px}
+/* Tirer pour actualiser */
+html,body{overscroll-behavior-y:contain}
+#puller{position:fixed;left:50%;top:-44px;z-index:80;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#2a1640;color:#bca9cc;box-shadow:0 4px 16px #0008;transform:translate(-50%,0);opacity:0;pointer-events:none}
+#puller.on,#puller.spin{opacity:1}
+#puller.ready,#puller.spin{color:#ff5c93}
+#puller .ic{width:20px;height:20px}
+#puller.spin .ic{animation:pullspin .8s linear infinite}
+@keyframes pullspin{to{transform:rotate(360deg)}}
+
+/* Heures des messages */
+.msg .meta{float:right;display:inline-flex;align-items:center;gap:3px;margin:7px -4px -4px 9px;font-size:.65rem;line-height:1;opacity:.95}
+.msg .meta time{opacity:.65;font-variant-numeric:tabular-nums}
+.msg .meta .ticks{float:none;margin:0}
+.msg.voice .meta{margin:-2px -2px -2px 0}
+.msg .when{display:none;clear:both;padding-top:6px;font-size:.68rem;opacity:.8}
+.msg.open .when{display:block}
+.day{align-self:center;margin:8px 0 2px;padding:3px 12px;border-radius:99px;background:#ffffff14;color:var(--mut);font-size:.68rem}
+.day::first-letter{text-transform:uppercase}
+.seen{align-self:flex-end;margin:-4px 4px 2px;color:var(--mut);font-size:.66rem}
+.chat-action[hidden]{display:none!important}
+/* Actualités */
+button.newsline{width:100%;border-width:0 0 1px;border-style:solid;border-color:var(--line);background:none;font:inherit;text-align:left;cursor:pointer}
+button.newsline:last-child{border:0}
+button.newsline div{flex:1;min-width:0}
+button.newsline i{display:flex;opacity:.55}
+.newspic{display:block;width:100%;max-height:40vh;object-fit:cover}
+.newstxt{padding-top:22px!important}
+.newstxt .pre{white-space:pre-wrap;line-height:1.55}
+.fold .switch>.ic{flex:none}
+.switch span{flex:1;min-width:0}
+
+.switch input:checked::after{left:3px}
