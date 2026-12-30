@@ -1101,7 +1101,42 @@ const WEEK = 7 * 864e5;
 const isNew = (m) => Date.now() - new Date(m.created_at) < WEEK;
 const statBox = (i, n, label) => `<div class="kpi">${ic(i)}<b>${n}</b><small>${label}</small></div>`;
 const kpis = (list) => `<div class="kpis">${statBox('user', list.length, 'Membres inscrits')}${statBox('zap', list.filter((m) => m.online).length, 'En ligne maintenant')}${statBox('userPlus', list.filter(isNew).length, 'Nouveaux (7 jours)')}${statBox('crown', list.filter((m) => m.vip).length, 'VIP actifs')}</div>`;
+const SWITCHES = [
+  ['Messages', [['voice', 'mic', 'Notes vocales', 'Bouton grisé quand c’est désactivé'], ['photos', 'image', 'Photos dans les messages', 'Envoi de photos entre membres'],
+    ['typing', 'message', '« Écrit… »', 'Les trois points pendant la saisie'], ['receipts', 'check', 'Reçu et lu', 'Coches de réception et heure de lecture']]],
+  ['Communauté', [['posts', 'pencil', 'Publications', '« Exprimez-vous » et le mur'], ['newcomers', 'userPlus', 'Nouveaux sur KISORA', 'Les nouveaux inscrits sur l’accueil'],
+    ['presence', 'eye', 'Statut en ligne', 'Le point vert'], ['search', 'search', 'Recherche par pseudo', 'Trouver un membre']]],
+  ['Accueil', [['ads', 'sparkles', 'Publicités « À la une »', 'Bandeau qui défile'], ['news', 'megaphone', 'Actualités KISORA', 'Vos informations']]],
+  ['Accès', [['signup', 'user', 'Nouvelles inscriptions', 'Création de compte'], ['vip', 'crown', 'VIP Club', 'Rubrique, badges et invitations'], ['certif', 'badge', 'Demandes de certification', 'Les badges déjà donnés restent']]],
+];
 async function ownerHome() {
+  const asked = turn;
+  const [members, tickets, certs, reports, flags, posts] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list'), soft('feed')]);
+  const wall = await postCards(posts);
+  const state = new Map(flags.map((f) => [f.key, f.active]));
+  const switches = SWITCHES.map(([title, list]) => `<h6>${title}</h6>${list.map(([k, i, label, hint]) => `<label class="box switch">${ic(i)}<span><b>${label}</b><small>${hint}</small></span><input type="checkbox" data-flag="${k}" role="switch" ${state.get(k) ? 'checked' : ''} ${state.has(k) ? '' : 'disabled'}></label>`).join('')}`).join('');
+  const total = () => `${[...state.values()].filter(Boolean).length} activées sur ${SWITCHES.reduce((n, g) => n + g[1].length, 0)}`;
+  const missing = SWITCHES.some(([, list]) => list.some(([k]) => !state.has(k)));
+  const tile = (to, i, label, note = '') => `<button data-go="${to}">${ic(i)}<b>${label}</b><small>${note}</small></button>`;
+  const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
+  if (asked !== turn) return;
+  shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
+    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
+    ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
+    ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}
+    ${fold('switches', 'zap', 'Options du site', total(), `${missing ? '<p class="note warn">Exécutez interrupteurs.sql dans Supabase pour activer tous les boutons.</p>' : ''}${switches}`)}
+    <section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Aucune publication pour le moment.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section></div>`, '<span></span>');
+  on('[data-go]', 'click', (_, el) => go(el.dataset.go));
+  bindMore(posts);
+  on('[data-flag]', 'change', async (_, el) => {
+    const { error } = await sb.rpc('owner_set_flag', { k: el.dataset.flag, v: el.checked });
+    if (error) { el.checked = !el.checked; return toast(error.message, 'help'); }
+    state.set(el.dataset.flag, el.checked);
+    const note = el.closest('.fold')?.querySelector('summary small');
+    if (note) note.textContent = total();
+    toast(el.checked ? 'Option activée' : 'Option désactivée');
+  });
+}
   const asked = turn;
   const [members, tickets, certs, reports, flags, posts] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list'), soft('feed')]);
   const wall = await postCards(posts);
@@ -1188,7 +1223,7 @@ async function membersView() {
 
 const isPC = () => matchMedia('(min-width:1000px) and (hover:hover) and (pointer:fine)').matches;
 // Recherche par pseudo (membres)
-const searchBox = () => `<div class="search">${ic('search')}<input type="search" id="find" placeholder="Rechercher un pseudo" maxlength="40" autocomplete="off"></div><div id="found"></div>`;
+const searchBox = () => !feature('search') ? '' : `<div class="search">${ic('search')}<input type="search" id="find" placeholder="Rechercher un pseudo" maxlength="40" autocomplete="off"></div><div id="found"></div>`;
 const personRow = (p, url, bmap, extra = '') => `<div class="card item person"><button class="who-open" data-card="${p.id}"><span class="av" ${bg(url)}></span><span><b>${esc(p.name)}</b>${marks(bmap, p.id)}<br><span class="mut">${p.age} ans${p.city ? ` · ${esc(p.city)}` : ''}</span></span></button>${extra}<button class="btn sm main writeto" data-write="" data-id="${p.id}" data-name="${esc(p.name)}">Écrire</button></div>`;
 const bindPeople = (root) => {
   root.querySelectorAll('[data-card]').forEach((el) => el.addEventListener('click', () => openCard(el.dataset.card)));
@@ -1211,6 +1246,19 @@ function bindSearch() {
       bindPeople(out);
     }, 300);
   });
+}
+// Afficher une actualité dans une fenêtre de lecture complète
+function openNews(a) {
+  if (!a) return;
+  document.getElementById('sheet')?.remove();
+  const el = document.createElement('div');
+  el.id = 'sheet'; el.setAttribute('role', 'dialog');
+  const day = a.created_at ? new Date(a.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  el.innerHTML = `<article><button class="close" aria-label="Fermer">${ic('x')}</button>${a.image ? `<img class="newspic" src="${esc(a.image)}" alt="">` : ''}
+    <div class="txt newstxt"><small class="mut">${ic('megaphone')} Actualité KISORA${day ? ` · ${day}` : ''}</small><h2>${esc(a.title)}</h2>${a.body ? `<p>${esc(a.body)}</p>` : ''}${a.details ? `<p class="pre">${esc(a.details)}</p>` : ''}
+    ${safeLink(a.link) ? `<a class="btn main full" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer">Ouvrir le lien</a>` : ''}</div></article>`;
+  app.append(el);
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('.close')) el.remove(); });
 }
 // Fiche d'un membre : coup de cœur ou message
 async function openCard(id) {
@@ -1747,7 +1795,7 @@ async function chat(id, name) {
   <div class="shotbar" hidden><img alt="Aperçu"><span></span><button type="button" class="btn sm" id="nophoto">Annuler</button><button type="button" class="btn sm main" id="okphoto">Envoyer</button></div>
   <p class="note" hidden></p>
   <div class="replybar" hidden><span><b></b><small></small></span><button type="button" aria-label="Annuler la réponse">${ic('x')}</button></div>
-  <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo">${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
+  <form class="send"><div class="chat-composer"><button type="button" class="chat-action" id="pic" aria-label="Joindre une photo" ${feature('photos') ? '' : 'hidden'}>${ic('plus')}</button><input type="file" id="file" accept="image/*" hidden><input name="t" class="chat-text" placeholder="Votre message…" maxlength="1000" required autocomplete="off"><button type="button" class="chat-action off" id="mic" aria-label="Enregistrer une note vocale">${ic('mic')}</button><button type="submit" class="chat-action chat-submit" id="sendmsg" aria-label="Envoyer le message" hidden>${ic('send')}</button></div></form>
 ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   if (pc) sideList($('.inbox aside'), id);
   // actifs tout de suite, même si les messages tardent à arriver
@@ -1918,7 +1966,7 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     dropTyping();
     channel = typingChannel = sb.channel(`kisora-typing:${[me.id, id].sort().join(':')}`, { config: { broadcast: { self: false } } });
     channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
-      if (payload?.from !== id || !box.isConnected) return;
+      if (payload?.from !== id || !box.isConnected || !feature('typing')) return;
       clearTimeout(peerTimer);
       const follow = atBottom();
       typingIndicator.hidden = payload.typing !== true;
