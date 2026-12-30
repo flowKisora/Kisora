@@ -1137,28 +1137,6 @@ async function ownerHome() {
     toast(el.checked ? 'Option activée' : 'Option désactivée');
   });
 }
-  const asked = turn;
-  const [members, tickets, certs, reports, flags, posts] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list'), soft('feed')]);
-  const wall = await postCards(posts);
-  const voice = flags.find((f) => f.key === 'voice');
-  const tile = (to, i, label, note = '') => `<button data-go="${to}">${ic(i)}<b>${label}</b><small>${note}</small></button>`;
-  const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
-  if (asked !== turn) return;
-  shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
-    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
-    ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
-    ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}
-    <h6>Fonctionnalités</h6><label class="box switch">${ic('mic')}<span><b>Notes vocales</b><small>${voice ? (voice.active ? 'Activées pour tous les membres' : 'Désactivées : bouton grisé chez les membres') : 'Exécutez publications.sql pour activer'}</small></span><input type="checkbox" id="voiceflag" role="switch" ${voice?.active ? 'checked' : ''} ${voice ? '' : 'disabled'}></label>
-    <section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Aucune publication pour le moment.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section></div>`, '<span></span>');
-  on('[data-go]', 'click', (_, el) => go(el.dataset.go));
-  bindMore(posts);
-  on('#voiceflag', 'change', async (_, el) => {
-    const { error } = await sb.rpc('owner_set_flag', { k: 'voice', v: el.checked });
-    if (error) { el.checked = !el.checked; return toast(error.message, 'help'); }
-    toast(el.checked ? 'Notes vocales activées' : 'Notes vocales désactivées');
-    ownerHome();
-  });
-}
 
 let memFilter = 'all', memQuery = '', memOpen = null;
 const ago = (d) => {
