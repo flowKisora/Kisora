@@ -2,7 +2,6 @@ const app = document.getElementById('app');
 const cfg = window.KISORA;
 // Lien « mot de passe oublié » : à lire avant que Supabase ne nettoie l'adresse
 let recovering = location.hash.includes('type=recovery');
-let deadLink = /error_code=otp_expired|error=access_denied/.test(location.hash);
 
 // Mémoire courte : revenir sur une rubrique ne redemande pas au serveur ce qu'il vient d'envoyer.
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
@@ -2119,12 +2118,6 @@ async function start() {
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (recovering) return newPassword();
-  if (!session && deadLink) {   // lien de réinitialisation déjà utilisé ou trop ancien
-    deadLink = false;
-    history.replaceState(history.state, '', '/');
-    login();
-    return toast('Ce lien a expiré. Touchez « Mot de passe oublié ? » pour en recevoir un nouveau.', 'help');
-  }
   if (!session) return q.get('inscription') ? signup() : landing();
   await reload();
   if (!me || me.banned) { await sb.auth.signOut(); toast('Compte suspendu'); return landing(); }
