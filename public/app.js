@@ -620,7 +620,7 @@ const views = {
     ]);
     const wall = await postCards(posts);
     const freshUrls = await Promise.all(fresh.map((p) => photoUrl(p.photo)));
-    const extras = `${me.invite && !isVip() ? `<button class="box notice gold" data-go="vip">${ic('crown')}<span><b>Vous êtes invité au VIP Club</b><small>Touchez pour activer votre accès</small></span></button>` : ''}
+    const extras = `${feature('vip') && me.invite && !isVip() ? `<button class="box notice gold" data-go="vip">${ic('crown')}<span><b>Vous êtes invité au VIP Club</b><small>Touchez pour activer votre accès</small></span></button>` : ''}
       ${casts.map((c) => `<div class="box notice">${ic('megaphone')}<span><b>${esc(c.title)}</b><small class="pre">${esc(c.body)}</small></span></div>`).join('')}
       ${pushOk() && installed() && Notification.permission === 'default' ? `<button class="box notice" id="pushask">${ic('zap')}<span><b>Activer les notifications</b><small>Soyez prévenu d'un message ou d'un coup de cœur</small></span></button>` : ''}
       ${me.country === null ? `<form id="where" class="box notice col"><b>Complétez votre profil</b><label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60" value="${esc(me.city)}"></label><button class="btn main">Enregistrer</button></form>` : ''}
@@ -631,7 +631,7 @@ const views = {
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${ic(icon)}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     if (asked !== turn) return;
-    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button>${composeBar()}</header>
+    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button>${feature('posts') ? composeBar() : `<span class="say">Bonjour ${esc(me.name)}</span>`}</header>
       <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : feature('newcomers') ? stat('discover', 'userPlus', fresh.length, 'Nouveaux') : stat('discover', 'flame', ic('right'), 'Découvrir')}</div>
       <div class="extras">${searchBox()}${extras}</div>
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? `<span><button data-step="-1" aria-label="Publicité précédente">${ic('left')}</button><button data-step="1" aria-label="Publicité suivante">${ic('right')}</button></span>` : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
@@ -1756,6 +1756,13 @@ function firstHint() {
 }
 const preview = (m) => (m.photo ? 'Photo' : m.audio ? 'Note vocale' : String(m.body).slice(0, 90));
 const TICKS = { wait: ['clock', 'Envoi en cours'], sent: ['check', 'Envoyé'], got: ['checks', 'Reçu'], read: ['checks', 'Lu'] };
+const hm = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function dayName(d) {
+  const date = new Date(d), today = new Date(), before = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return 'Aujourd’hui';
+  if (date.toDateString() === before.toDateString()) return 'Hier';
+  return date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
+}
 function paintTicks(el, state) {
   let mark = el.querySelector(':scope > .ticks');
   if (!mark) { mark = document.createElement('span'); el.append(mark); }
@@ -1794,6 +1801,10 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
   const atBottom = () => box.scrollHeight - box.scrollTop - box.clientHeight < 90;
   const bottom = () => { box.scrollTop = box.scrollHeight; };
   const hideTyping = () => { typingIndicator.hidden = true; };
+  box.addEventListener('click', (e) => {
+    const el = !e.target.closest('button, img, a') && e.target.closest('.msg');
+    if (el) el.classList.toggle('open');
+  });
   const author = (m) => (m.from_id === me.id ? 'Vous' : name);
   const quote = (m) => {
     if (!m.reply_to) return '';
@@ -1815,17 +1826,29 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
     byId = new Map(msgs.map((m) => [m.id, m]));
     if (dragging) return;   // on ne coupe pas un balayage
     const follow = first || atBottom(), at = box.scrollTop;
-    const drawn = new Map([...box.children].map((el) => [el.dataset.id, el]));
-    let changed = false;
+    const drawn = new Map([...box.children].map((el) => [el.dataset.key, el]));
+    const receipts = feature('receipts');
+    const lastRead = receipts ? [...msgs].reverse().find((m) => m.from_id === me.id && m.read_at)?.id : null;
+    const rows = [];
+    let day = '';
     msgs.forEach((m, i) => {
-      const html = `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}" data-id="${m.id}">${quote(m)}${m.urgent ? ic('zap') + ' ' : ''}${m.photo
-        ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : m.audio ? noteMarkup(m.audio) : esc(m.body)}</div>`;
-      let el = drawn.get(String(m.id));
+      const when = m.created_at ? dayName(m.created_at) : '';
+      if (when !== day) rows.push({ key: `d${when}`, html: `<div class="day">${esc(when)}</div>` });
+      day = when;
+      rows.push({ key: `m${m.id}`, m, html: `<div class="msg ${m.from_id === me.id ? 'me' : ''}${m.photo ? ' img' : ''}${m.audio ? ' voice' : ''}" data-id="${m.id}">${quote(m)}${m.urgent ? ic('zap') + ' ' : ''}${m.photo
+        ? (urls[i] ? `<img src="${esc(urls[i])}" alt="Photo">` : 'Photo indisponible') : m.audio ? noteMarkup(m.audio) : esc(m.body)}<span class="meta"><time>${m.created_at ? hm(m.created_at) : ''}</time></span></div>` });
+      if (m.id === lastRead) rows.push({ key: 'seen', html: `<div class="seen">Lu à ${hm(m.read_at)}${dayName(m.read_at) === when ? '' : ` · ${esc(dayName(m.read_at))}`}</div>` });
+    });
+    let changed = false;
+    rows.forEach(({ key, html, m }, i) => {
+      let el = drawn.get(key);
       if (!el || el.source !== html) {
         const holder = document.createElement('template');
         holder.innerHTML = html;
         const fresh = holder.content.firstElementChild;
         fresh.source = html;
+        fresh.dataset.key = key;
+        if (el?.classList.contains('open')) fresh.classList.add('open');
         el?.replaceWith(fresh);
         el = fresh;
         changed = true;
@@ -1837,9 +1860,16 @@ ${pc ? '</section></div>' : ''}`, undefined, `chat:${id}`);
         if (voice) hydrateNote(voice);
       }
       if (box.children[i] !== el) { box.insertBefore(el, box.children[i] || null); changed = true; }
-      if (m.from_id === me.id) paintTicks(el, m.read_at ? 'read' : m.delivered_at ? 'got' : 'sent');
+      if (!m) return;
+      const mine = m.from_id === me.id;
+      if (mine && receipts) paintTicks(el.querySelector('.meta'), m.read_at ? 'read' : m.delivered_at ? 'got' : 'sent');
+      let info = el.querySelector(':scope > .when');
+      if (!info) { info = document.createElement('small'); info.className = 'when'; el.append(info); }
+      const atTime = (label, d) => (d ? `${label} ${hm(d)}` : '');
+      const text = [atTime('Envoyé', m.created_at), mine && receipts ? atTime('Reçu', m.delivered_at) : '', mine && receipts ? atTime('Lu', m.read_at) : ''].filter(Boolean).join(' · ');
+      if (info.textContent !== text) info.textContent = text;
     });
-    while (box.children.length > msgs.length) { box.lastElementChild.remove(); changed = true; }
+    while (box.children.length > rows.length) { box.lastElementChild.remove(); changed = true; }
     first = false;
     if (!changed) return;
     if (follow) bottom(); else box.scrollTop = at;
