@@ -656,7 +656,13 @@ function anonKeep(code) {
 }
 // Les membres ne voient la rubrique qu'une fois anonymes.sql exécuté
 const anonOn = () => FLAGS.anonymous === true;
-const anonLink = (code) => `${SITE}/?m=${code}`;
+const anonLink = (code) => `${SITE}/${code}`;
+// Adresse d'un lien personnel : kisora.online/pseudo (les anciens ?m=code restent acceptés)
+const ANON_RESERVED = ['api', 'cgu', 'img', 'index', 'sw', 'config', 'app', 'icons', 'install', 'style', 'logo', 'manifest', 'admin', 'assets', 'kisora'];
+function anonFromUrl(q) {
+  const code = (q.get('m') || location.pathname.replace(/^\/|\/$/g, '')).toLowerCase();
+  return /^[a-z0-9-]{2,30}$/.test(code) && !ANON_RESERVED.includes(code) ? code : '';
+}
 const anonWhen = (d) => new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const anonTruth = (name) => `<p class="anon-truth">${ic('eye')} <span><b>${esc(name)}</b> ne verra pas votre nom. L'équipe KISORA, elle, sait qui écrit, et ${esc(name)} peut demander à connaître votre nom contre paiement.</span></p>`;
 const anonGone = () => { anonKeep(''); toast('Ce lien n\'est plus actif', 'help'); };
@@ -2265,8 +2271,8 @@ async function start() {
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (recovering) return newPassword();
-  const linked = q.get('m');
-  if (/^[a-z0-9]{6,32}$/.test(linked || '')) { anonKeep(linked); history.replaceState(history.state, '', '/'); }
+  const linked = anonFromUrl(q);
+  if (linked) { anonKeep(linked); history.replaceState(history.state, '', '/'); }
   else anonCode = anonCode || anonPending();
   if (!session) return anonCode ? anonInvite() : q.get('inscription') ? signup() : landing();
   await reload();

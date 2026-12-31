@@ -10,6 +10,15 @@ create table if not exists public.anon_links (
   code text not null unique,
   open boolean not null default true
 );
+-- Ancien code (lien déjà partagé avant les liens avec pseudo)
+alter table public.anon_links add column if not exists alias text;
+-- Toute adresse déjà attribuée reste réservée : un ancien lien ne mènera jamais à une autre personne.
+create table if not exists public.anon_slugs (
+  slug text primary key,
+  user_id uuid references public.profiles on delete set null
+);
+alter table public.anon_slugs enable row level security;
+revoke all on public.anon_slugs from anon, authenticated;
 create table if not exists public.anon_messages (
   id bigint generated always as identity primary key,
   to_id uuid not null references public.profiles on delete cascade,
@@ -48,18 +57,49 @@ revoke all on public.anon_links, public.anon_messages, public.anon_access, publi
 
 insert into public.flags(key, active) values ('anonymous', true) on conflict (key) do nothing;
 
+-- ---------- Adresse du lien : le pseudo (kisora.online/awa) ----------
+create or replace function public.anon_new_slug(uid uuid) returns text language plpgsql security definer set search_path = public as $$
+declare base text; s text; n int := 1;
+begin
+  select lower(name) into base from profiles where id = uid;
+  base := replace(replace(coalesce(base, ''), 'œ', 'oe'), 'æ', 'ae');
+  base := translate(base, 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy');
+  base := btrim(left(regexp_replace(base, '[^a-z0-9]+', '-', 'g'), 24), '-');
+  if char_length(base) < 2 then base := 'membre'; end if;
+  s := base;
+  loop
+    -- noms réservés aux pages du site
+    if s not in ('api','cgu','img','index','sw','config','app','icons','install','style','logo','manifest','admin','assets','kisora','membre')
+       and not exists(select 1 from anon_links where code = s or alias = s) then
+      insert into anon_slugs values (s, uid) on conflict do nothing;
+      if found then return s; end if;
+    end if;
+    n := n + 1; s := base || n;
+  end loop;
+end $$;
+revoke all on function public.anon_new_slug(uuid) from public, anon, authenticated;
+
+-- Liens créés avant ce changement : ils reçoivent le pseudo, l'ancien reste valable
+do $$
+declare r record;
+begin
+  for r in select user_id, code from anon_links l where not exists(select 1 from anon_slugs where slug = l.code) loop
+    update anon_links set alias = r.code, code = anon_new_slug(r.user_id) where user_id = r.user_id;
+  end loop;
+end $$;
+
 -- ---------- Visiteur et expéditeur ----------
 -- Lisible avant inscription : seulement le pseudo, et seulement si le lien est ouvert.
 create or replace function public.anon_target(c text) returns text language sql stable security definer set search_path = public as
 $$ select p.name from anon_links l join profiles p on p.id = l.user_id
-    where l.code = c and l.open and not p.banned and flag_on('anonymous') $$;
+    where (l.code = lower(c) or l.alias = lower(c)) and l.open and not p.banned and flag_on('anonymous') $$;
 
 create or replace function public.anon_send(c text, txt text) returns void language plpgsql security definer set search_path = public as $$
 declare me uuid := me_ok(); target uuid; t text := btrim(coalesce(txt, ''));
 begin
   if not flag_on('anonymous') then raise exception 'Les messages anonymes sont désactivés pour le moment'; end if;
   if is_owner() then raise exception 'Le compte de gestion n''envoie pas de message anonyme'; end if;
-  select l.user_id into target from anon_links l join profiles p on p.id = l.user_id where l.code = c and l.open and not p.banned;
+  select l.user_id into target from anon_links l join profiles p on p.id = l.user_id where (l.code = lower(c) or l.alias = lower(c)) and l.open and not p.banned;
   if target is null then raise exception 'Ce lien n''est plus actif'; end if;
   if target = me then raise exception 'C''est votre propre lien'; end if;
   if char_length(t) < 2 or char_length(t) > 500 then raise exception 'Écrivez entre 2 et 500 caractères'; end if;
@@ -80,8 +120,8 @@ begin
   if is_owner() then raise exception 'Réservé aux membres'; end if;
   select code into c from anon_links where user_id = me;
   if c is not null and not coalesce(renew, false) then return c; end if;
-  c := substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
-  insert into anon_links(user_id, code) values (me, c) on conflict (user_id) do update set code = excluded.code, open = true;
+  c := anon_new_slug(me);
+  insert into anon_links(user_id, code) values (me, c) on conflict (user_id) do update set code = excluded.code, alias = null, open = true;
   return c;
 end $$;
 
