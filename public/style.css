@@ -201,10 +201,10 @@ nav{max-width:calc(100vw - 16px)}
 .brand,#app>.top{padding-top:6px;padding-bottom:6px}
 .logotile .thumb{background-size:contain;background-repeat:no-repeat;background-color:#14091f}
 
-/* Bouton flottant « Installer l'app » */
-#install{position:fixed;top:calc(21px + env(safe-area-inset-top));right:12px;z-index:8;border:0;border-radius:99px;padding:8px 12px;background:var(--g);color:#1b0712;font:800 .74rem Manrope,sans-serif;white-space:nowrap;box-shadow:0 8px 22px #ff3d7780;cursor:pointer;animation:adfloat 3s ease-in-out infinite}
-#install[hidden]{display:none}
-.can-install .brand,.can-install #app>.top{padding-right:136px;min-height:73px}
+/* Icône « Installer l'application », toujours dans l'en-tête */
+#install{position:fixed;top:calc(20px + env(safe-area-inset-top));right:12px;z-index:8;width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--g);color:#1b0712;box-shadow:0 6px 16px #ff3d7760;cursor:pointer}
+#install .ic{width:20px;height:20px}
+.can-install .brand,.can-install #app>.top{padding-right:62px;min-height:73px}
 .can-install #app>.top{flex-wrap:nowrap}.can-install #app>.top .btn.sm{padding:7px 10px;font-size:.72rem;white-space:nowrap}
 .can-install #app>.top .logo img{max-width:100%}.can-install #app>.top .logo{min-width:0}
 #how{position:fixed;inset:0;z-index:20;background:#000b;display:flex;align-items:flex-end;justify-content:center;padding:14px}
@@ -300,12 +300,13 @@ h2,h2.center{max-width:none}
 /* Accueil membre */
 .home{max-width:none;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);column-gap:32px;align-content:start}
 .home .hello,.home .stats{grid-column:1/-1;max-width:none;width:100%;margin:0}
+.home .hello{grid-row:3;margin-top:14px}.home .stats{grid-row:4}
 .home .stats{margin-top:18px;gap:16px}.stats button{padding:18px}.stats b{font-size:1.6rem}
-.home .extras{grid-column:1/-1;grid-row:3;min-width:0}
-.home .une{grid-column:1;grid-row:4}.home .car{grid-column:1;grid-row:5;min-width:0}
-.home>.btn.full{grid-column:1;grid-row:6;align-self:start}.home>.btn.full.aid{grid-row:7;margin-top:0}
-.home>h3{grid-column:2;grid-row:4}.home>.box{grid-column:2;grid-row:5/span 2;align-self:start;margin-top:10px}
-.home .ad{flex-basis:34vw;min-height:max(320px,calc(100vh - 440px));padding:24px}.home .ad:only-child{flex-basis:100%}
+.home .extras{grid-column:1/-1;grid-row:5;min-width:0}
+.home .une{grid-column:1/-1;grid-row:1}.home .car{grid-column:1/-1;grid-row:2;min-width:0}
+.home>.btn.full{grid-column:1;grid-row:6;align-self:start}
+.home>h3{grid-column:2;grid-row:6}.home>.box{grid-column:2;grid-row:7;align-self:start;margin-top:10px}
+.home .ad{flex-basis:34vw;min-height:260px;padding:24px}.home .ad:only-child{flex-basis:100%}
 .ad b{font-size:1.5rem}.ad p{font-size:1rem}
 
 /* Découvrir */
@@ -760,3 +761,21 @@ button.newsline i{display:flex;opacity:.55}
 .anon-msg.fresh-msg{border-color:#ff5c8a}
 .anon-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .anon-acts button{background:none;border:1px solid var(--line);border-radius:999px;color:var(--mut);padding:6px 12px;font:inherit;font-size:.75rem}
+
+/* ---------- Accueil sur téléphone : « À la une » en tête, blocs compacts ---------- */
+@media(max-width:999px){
+  .home .une h3{margin:0 0 6px;font-size:.95rem}
+  .home .une button{width:30px;height:30px}
+  .home .ad{flex-basis:82%;min-height:150px}
+  .home .ad:only-child{flex-basis:100%}
+  .home .car{margin-bottom:-6px}
+  .home .hello{margin-top:10px}
+  .home .stats{margin-top:10px}
+  .home .stats button{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:6px;padding:8px 4px}
+  .home .stats small{width:100%}
+  .home .stats i .ic{width:1.1rem;height:1.1rem}
+  .home .stats b{font-size:1rem}
+  .home .extras{margin-top:10px}
+  .home .extras .box.notice{margin-bottom:8px;padding:10px 14px}
+  .home>.btn.full{display:none}
+}

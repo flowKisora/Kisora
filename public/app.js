@@ -798,6 +798,7 @@ const views = {
       ${casts.map((c) => `<div class="box notice">${ic('megaphone')}<span><b>${esc(c.title)}</b><small class="pre">${esc(c.body)}</small></span></div>`).join('')}
       ${pushOk() && installed() && Notification.permission === 'default' ? `<button class="box notice" id="pushask">${ic('zap')}<span><b>Activer les notifications</b><small>Soyez prévenu d'un message ou d'un coup de cœur</small></span></button>` : ''}
       ${me.country === null ? `<form id="where" class="box notice col"><b>Complétez votre profil</b><label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60" value="${esc(me.city)}"></label><button class="btn main">Enregistrer</button></form>` : ''}
+      ${searchBox()}
       ${fresh.length ? `<h3>Nouveaux sur KISORA</h3><div class="fresh">${fresh.map((p, i) => `<button data-card="${p.id}"><span ${bg(freshUrls[i])}>${freshUrls[i] ? '' : esc(p.name[0])}</span><small>${esc(p.name)}, ${p.age}</small></button>`).join('')}</div>` : ''}`;
     const ads = feature('ads') ? all.filter((a) => a.kind === 'ad' && live(a)).slice(0, 3) : [];
     const news = all.filter((a) => a.kind === 'news' && live(a)).slice(0, 5);
@@ -805,11 +806,12 @@ const views = {
     const stat = (to, icon, n, label) => `<button data-go="${to}"><i>${ic(icon)}</i><b>${n}</b><small>${label}</small></button>`;
     const link = (a, cls, inner, attrs = '') => (safeLink(a.link) ? `<a class="${cls}" href="${safeLink(a.link)}" target="_blank" rel="noopener noreferrer sponsored" ${attrs}>${inner}</a>` : `<div class="${cls}" ${attrs}>${inner}</div>`);
     if (asked !== turn) return;
-    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home"><header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button>${feature('posts') ? composeBar() : `<span class="say">Bonjour ${esc(me.name)}</span>`}</header>
-      <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : feature('newcomers') ? stat('discover', 'userPlus', fresh.length, 'Nouveaux') : stat('discover', 'flame', ic('right'), 'Découvrir')}</div>
-      <div class="extras">${searchBox()}${extras}</div>
+    shell('home', `<div class="bgfade" ${pic('imghome', '--ban') || pic('imgban', '--ban')}></div><div class="home">
       ${ads.length ? `<div class="une"><h3>À la une</h3>${ads.length > 1 ? `<span><button data-step="-1" aria-label="Publicité précédente">${ic('left')}</button><button data-step="1" aria-label="Publicité suivante">${ic('right')}</button></span>` : ''}</div><div class="car ${ads.length > 1 ? 'flow' : ''}"><div class="track">${(ads.length > 1 ? [0, 1] : [0]).map((copy) => ads.map((a) => link(a, copy ? 'ad copy' : 'ad', `<em>Publicité</em><b>${esc(a.title)}</b><p>${esc(a.body)}</p>${safeLink(a.link) ? '<span>En savoir plus</span>' : ''}`, `${siteImg(a.image)}${copy ? ' aria-hidden="true" tabindex="-1"' : ''}`)).join('')).join('')}</div></div>` : ''}
-      <button class="btn main full" data-go="discover">${ic('flame')} Découvrir des profils</button><button class="btn full aid" data-go="help">${ic('help')} Assistance</button>
+      <header class="hello compose"><button class="me-av" data-go="account" aria-label="Mon profil"><span class="av" ${bg(mine)}></span></button>${feature('posts') ? composeBar() : `<span class="say">Bonjour ${esc(me.name)}</span>`}</header>
+      <div class="stats">${stat('likes', 'heart', admirers.length, 'Admirateurs')}${stat('chats', 'message', convs.length, 'Conversations')}${vipVisible() ? stat('vip', 'crown', isVip() ? 'Actif' : 'Invité', 'VIP Club') : feature('newcomers') ? stat('discover', 'userPlus', fresh.length, 'Nouveaux') : stat('discover', 'flame', ic('right'), 'Découvrir')}</div>
+      <div class="extras">${extras}</div>
+      <button class="btn main full" data-go="discover">${ic('flame')} Découvrir des profils</button>
       ${feature('news') ? `<h3>Actualités KISORA</h3><div class="box">${news.map((a) => `<button type="button" class="newsline" data-news="${a.id}"><span>${ic('megaphone')}</span><div><b>${esc(a.title)}</b><small>${esc(a.body)}</small></div><i>${ic('right')}</i></button>`).join('') || `<div class="newsline"><span>${ic('shield')}</span><div><b>Conseil sécurité</b><small>Premier rendez-vous dans un lieu public. N'envoyez jamais d'argent.</small></div></div>`}</div>` : ''}
       ${feature('posts') ? `<section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Soyez le premier à vous exprimer.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section>` : ''}</div>`, '<span></span>');
     on('[data-go]', 'click', (_, el) => { if (el.dataset.go === 'likes') hearts = 'them'; views[el.dataset.go](); });
@@ -1056,7 +1058,7 @@ const views = {
         <label class="field">À propos<textarea name="bio" rows="3" maxlength="500" placeholder="Quelques mots sur vous">${esc(me.bio)}</textarea></label>
         <label class="field">Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label class="box switch"><span>Sans prise de tête<small>Visible de ceux qui l'ont aussi activé</small></span><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}></label>
-        <button class="btn main">Enregistrer</button></form>`)}`;
+        <button class="btn main">Enregistrer</button></form>`)}<button type="button" class="box notice" id="my-help">${ic('help')}<span><b>Assistance</b><small>Une question, une réclamation</small></span></button>`;
       },
       vipadm: () => `<div class="cols"><section>${fold('vip-invite', 'userPlus', 'Inviter un membre', 'Chercher par pseudo', `<form id="vfind"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="vlist"></div>
         <p class="mut">Le VIP Club est invisible pour les autres membres. Pour le proposer (prix, numéro de paiement), utilisez la Diffusion.</p>`)}</section>
@@ -1102,6 +1104,7 @@ const views = {
       <div class="seg ${me.is_owner ? 'gone' : ''}">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
 
     on('#my-anon', 'click', () => views.anon());
+    on('#my-help', 'click', () => views.help());
     on('#ask', 'click', async (_, el) => {
       const file = $('#selfie').files[0];
       if (!me.photo) return toast("Ajoutez d'abord une photo de profil", 'help');
