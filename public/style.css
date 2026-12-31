@@ -739,3 +739,24 @@ button.newsline i{display:flex;opacity:.55}
 .switch span{flex:1;min-width:0}
 
 .switch input:checked::after{left:3px}
+/* ---------- Messages anonymes ---------- */
+.anon-hero{text-align:center;max-width:440px;margin:24px auto 12px;padding:0 16px}
+.anon-hero>.ic{width:42px;height:42px;color:#ff5c8a}
+.anon-hero h2{margin:12px 0 8px}
+.anon-box{max-width:420px;margin:0 auto;padding:0 16px}
+.anon-box .btn{margin-bottom:10px}
+.anon-truth{display:flex;gap:10px;text-align:left;border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:.85rem;line-height:1.45;margin:0 0 14px}
+.anon-truth .ic{flex:none}
+.box.anon-link{padding:14px}
+.anon-link b{display:block;margin-bottom:6px}
+.anon-link input[readonly]{width:100%;margin:6px 0 10px}
+.anon-link .row{display:flex;gap:10px}
+.anon-link .row .btn{flex:1;margin:0}
+.acc .anon-link .btn.main:not(.sm){margin:8px 0 0}
+.acc .anon-link .row .btn.main:not(.sm){margin:0}
+.anon-link .switch{display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px}
+.box.anon-msg{padding:14px}
+.anon-msg p{margin:0 0 8px}
+.anon-msg.fresh-msg{border-color:#ff5c8a}
+.anon-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.anon-acts button{background:none;border:1px solid var(--line);border-radius:999px;color:var(--mut);padding:6px 12px;font:inherit;font-size:.75rem}

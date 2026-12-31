@@ -6,8 +6,8 @@ let recovering = location.hash.includes('type=recovery');
 // Mémoire courte : revenir sur une rubrique ne redemande pas au serveur ce qu'il vient d'envoyer.
 // Toute modification (envoi, coup de cœur, connexion...) la vide aussitôt.
 const TTL = 30000, memo = new Map(), signed = new Map();
-const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes', 'feed', 'flags_list'];
-const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo', 'unread', 'mark_delivered'];
+const CACHED = ['conversations', 'admirers', 'new_members', 'my_broadcasts', 'badges', 'discover', 'admin_members', 'admin_reports', 'admin_certifs', 'help_list', 'owner_members', 'my_phone', 'free_mode', 'search_members', 'member_card', 'my_likes', 'feed', 'flags_list', 'anon_unread'];
+const QUIET = ['ping', 'thread', 'save_push', 'certif_gesture', 'admin_find', 'owner_find', 'can_photo', 'unread', 'mark_delivered', 'anon_target'];
 let generation = 0;
 const wipe = () => { generation++; memo.clear(); };
 async function quickFetch(input, init = {}) {
@@ -375,7 +375,7 @@ function signup() {
     const phone = fullPhone(data.phone, data.country);
     delete data.phone;
     if (phone) { if (phoneError(phone)) return toast(phoneError(phone), 'help'); data.phone = phone; }
-    const res = await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: location.origin } });
+    const res = await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: anonCode ? anonLink(anonCode) : location.origin } });
     if (res.error) return toast('Inscription refusée. Vérifiez vos informations.', 'help');
     if (res.data.session) {
       await start();
@@ -441,12 +441,12 @@ const TABS = [['home', 'Accueil', 'house'], ['discover', 'Découvrir', 'flame'],
 const OWNER_TABS = [TABS[0], ['members', 'Membres', 'user'], TABS[3], ['help', 'Assistance', 'help'], ['account', 'Profil', 'pencil']];
 // Menu latéral du compte de gestion (PC)
 const SIDE = [['Pilotage', [['home', 'Tableau de bord', 'house'], ['members', 'Membres', 'user']]],
-  ['À traiter', [['help', 'Assistance', 'help'], ['certif', 'Certifications', 'badge'], ['reports', 'Signalements', 'flag'], ['chats', 'Messages', 'message']]],
+  ['À traiter', [['help', 'Assistance', 'help'], ['certif', 'Certifications', 'badge'], ['anon', 'Messages anonymes', 'mail'], ['reports', 'Signalements', 'flag'], ['chats', 'Messages', 'message']]],
   ['Communication', [['cast', 'Diffusion', 'megaphone'], ['ads', 'Annonces', 'sparkles'], ['vipadm', 'VIP Club', 'crown']]],
   ['Réglages', [['admin', 'Apparence du site', 'pencil'], ['team', 'Équipe', 'shield'], ['me', 'Mon profil', 'logout']]]];
 const TITLES = Object.fromEntries(SIDE.flatMap(([, l]) => l.map(([id, label]) => [id, label])));
 function go(section) {
-  if (['home', 'members', 'help', 'chats'].includes(section)) return views[section]();
+  if (['home', 'members', 'help', 'chats', 'anon'].includes(section)) return views[section]();
   accTab = section; return views.account();
 }
 /* Transitions entre rubriques : un effet visuel seulement, le chargement ne change pas */
@@ -466,7 +466,7 @@ app.addEventListener('click', (e) => {
   });
 }, true);
 // La nouvelle page arrive en glissant : de la droite si on avance dans le menu, de la gauche si on revient
-const ORDER = ['landing', 'login', 'signup', 'guest', 'home', 'members', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
+const ORDER = ['landing', 'anonask', 'login', 'signup', 'guest', 'home', 'anonwrite', 'anon', 'members', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
   'account-me', 'account-admin', 'account-ads', 'account-vipadm', 'account-certif', 'account-reports', 'account-cast', 'account-team'];
 function enter(key) {
   if (key === shown) return; // pas d'effet quand la même page se rafraîchit
@@ -520,7 +520,7 @@ function track(key) {
 function openScreen(key) {
   if (key.startsWith('chat:')) return chat(key.slice(5), peers.get(key.slice(5)) || '');
   if (key.startsWith('account-')) { accTab = key.slice(8); return views.account(); }
-  const open = { landing, login, signup, guest: guestHelp }[key];
+  const open = { landing, login, signup, guest: guestHelp, anonask: anonInvite, anonwrite: anonWrite }[key];
   return open ? open() : views[key]?.();
 }
 addEventListener('popstate', (e) => {
@@ -637,7 +637,145 @@ const folds = new Map();
 app.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset?.fold) folds.set(d.dataset.fold, d.open); }, true);
 const fold = (id, icon, title, note, html, open = false) => `<details class="box fold" data-fold="${id}" ${folds.get(id) ?? open ? 'open' : ''}><summary>${ic(icon)}<span><b>${title}</b>${note ? `<small>${note}</small>` : ''}</span></summary><div class="fold-body">${html}</div></details>`;
 
+/* ---------- Messages anonymes ----------
+   Chaque membre partage un lien ; il faut être inscrit pour écrire. Le destinataire ne voit pas le nom,
+   seul l'administrateur principal le voit et peut le débloquer après paiement (voir supabase/anonymes.sql). */
+const ANON_KEY = 'kisora-anon';
+const anonPending = () => {
+  try {
+    const x = JSON.parse(localStorage.getItem(ANON_KEY));
+    return x && Date.now() - x.at < 7 * 864e5 ? x.code : '';
+  } catch { return ''; }
+};
+let anonCode = '';
+function anonKeep(code) {
+  anonCode = code;
+  try { code ? localStorage.setItem(ANON_KEY, JSON.stringify({ code, at: Date.now() })) : localStorage.removeItem(ANON_KEY); } catch { /* stockage refusé */ }
+}
+// Les membres ne voient la rubrique qu'une fois anonymes.sql exécuté
+const anonOn = () => FLAGS.anonymous === true;
+const anonLink = (code) => `${location.origin}/?m=${code}`;
+const anonWhen = (d) => new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const anonTruth = (name) => `<p class="anon-truth">${ic('eye')} <span><b>${esc(name)}</b> ne verra pas votre nom. L'équipe KISORA, elle, sait qui écrit, et ${esc(name)} peut demander à connaître votre nom contre paiement.</span></p>`;
+const anonGone = () => { anonKeep(''); toast('Ce lien n\'est plus actif', 'help'); };
+
+// Visiteur non inscrit : on propose l'inscription avant d'écrire
+async function anonInvite() {
+  const asked = turn;
+  const { data: name } = await sb.rpc('anon_target', { c: anonCode });
+  if (asked !== turn) return;
+  if (!name) { anonGone(); return landing(); }
+  app.innerHTML = `<div class="top">${logo()}</div><div class="anon-hero">${ic('mail')}<h2>Laissez un message anonyme à ${esc(name)}</h2>
+    <p class="mut">Dites ce que vous pensez ou ce que vous attendez. Pour écrire, inscrivez-vous d'abord : c'est rapide.</p></div>
+    <div class="anon-box">${anonTruth(name)}<button class="btn main full" id="a-up">${ic('userPlus')} S'inscrire et écrire</button>
+    <button class="btn full" id="a-in">J'ai déjà un compte</button></div>`;
+  enter('anonask');
+  on('#a-up', 'click', signup);
+  on('#a-in', 'click', login);
+}
+
+async function anonWrite() {
+  const asked = turn, code = anonCode;
+  const { data: name } = await sb.rpc('anon_target', { c: code });
+  if (asked !== turn) return;
+  if (!name) { anonGone(); return views.home(); }
+  app.innerHTML = `${backBar()}<div class="anon-hero">${ic('mail')}<h2>Message anonyme à ${esc(name)}</h2></div>
+    <form id="a-send">${anonTruth(name)}<label>Votre message<textarea name="body" rows="6" required minlength="2" maxlength="500" placeholder="Ce que je pense de toi…"></textarea></label>
+    <button class="btn main">${ic('send')} Envoyer</button></form>`;
+  enter('anonwrite');
+  on('#back', 'click', () => { anonKeep(''); views.home(); });
+  on('#a-send', 'submit', async (e, f) => {
+    e.preventDefault();
+    const button = f.querySelector('button');
+    button.disabled = true;
+    const { error } = await sb.rpc('anon_send', { c: code, txt: f.body.value.trim() });
+    if (error) { button.disabled = false; return toast(error.message, 'help'); }
+    anonKeep('');
+    toast('Message envoyé');
+    views.home();
+  });
+}
+
+async function anonShare(code) {
+  const url = anonLink(code), text = 'Dites-moi ce que vous pensez de moi, de façon anonyme :';
+  if (navigator.share) {
+    try { return await navigator.share({ title: 'KISORA', text, url }); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast('Lien copié'); } catch { toast('Copiez le lien affiché', 'help'); }
+}
+
+async function anonMember() {
+  const asked = turn;
+  const { data, error } = await sb.rpc('anon_mine');
+  if (asked !== turn) return;
+  if (error || !data) { toast('Messages anonymes indisponibles pour le moment', 'help'); return views.home(); }
+  const list = data.messages || [], locked = data.hidden_names;
+  const linkBox = !data.code ? `<div class="box anon-link"><b>Créez votre lien</b><small>Partagez-le sur vos réseaux : vos contacts vous écrivent sans que leur nom s'affiche.</small><button class="btn main" id="a-make">${ic('plus')} Créer mon lien</button></div>`
+    : `<div class="box anon-link"><b>Mon lien</b><input readonly value="${esc(anonLink(data.code))}" aria-label="Mon lien">
+      <div class="row"><button class="btn main" id="a-share">${ic('share')} Partager</button><button class="btn" id="a-copy">Copier</button></div>
+      <label class="switch"><span>Recevoir des messages</span><input type="checkbox" id="a-open" role="switch" ${data.open ? 'checked' : ''}></label>
+      <button class="link" id="a-renew">Changer de lien</button></div>`;
+  const unlock = !locked ? '' : data.access === 'pending' ? `<div class="box anon-link"><b>${ic('clock')} Demande en attente</b><p class="pre">${esc(data.pay_message)}</p></div>`
+    : `<div class="box anon-link"><b>Qui m'a écrit ?</b>${data.access === 'refused' ? '<small>Votre précédente demande a été refusée.</small>' : ''}<small>${locked} message(s) sans nom. Le déblocage est payant et concerne les messages reçus jusqu'à votre demande.</small>
+      <button class="btn main" id="a-ask">${ic('eye')} Demander à voir les noms</button></div>`;
+  const card = (m) => `<div class="box anon-msg ${m.new ? 'fresh-msg' : ''}"><p class="pre">${esc(m.body)}</p>
+    <small>${m.revealed ? `<b>${esc(m.from_name || 'Compte supprimé')}</b>${m.from_city ? `, ${esc(m.from_city)}` : ''}` : 'Anonyme'} · ${anonWhen(m.at)}${m.reported ? ' · signalé' : ''}</small>
+    <div class="anon-acts">${m.reported ? '' : `<button data-act="report" data-id="${m.id}">${ic('flag')} Signaler</button>`}<button data-act="block" data-id="${m.id}">${ic('x')} Bloquer</button><button data-act="delete" data-id="${m.id}">${ic('trash')} Supprimer</button></div></div>`;
+  shell('anon', `<div class="acc"><h2>Messages anonymes</h2>${linkBox}${unlock}<h3>Reçus (${list.length})</h3>${list.map(card).join('') || '<p class="mut">Aucun message pour le moment.</p>'}</div>`);
+  const run = async (name, args, done) => {
+    const { error: e } = await sb.rpc(name, args);
+    if (e) return toast(e.message, 'help');
+    if (done) toast(done);
+    anonMember();
+  };
+  on('#a-make', 'click', () => run('anon_make_link', { renew: false }, 'Votre lien est prêt'));
+  on('#a-share', 'click', () => anonShare(data.code));
+  on('#a-copy', 'click', async () => { try { await navigator.clipboard.writeText(anonLink(data.code)); toast('Lien copié'); } catch { $('.anon-link input').select(); } });
+  on('#a-open', 'change', (_, el) => run('anon_set_open', { v: el.checked }, el.checked ? 'Lien ouvert' : 'Lien fermé'));
+  on('#a-renew', 'click', () => { if (confirm('L\'ancien lien ne fonctionnera plus. Continuer ?')) run('anon_make_link', { renew: true }, 'Nouveau lien créé'); });
+  on('#a-ask', 'click', () => run('anon_ask', {}, 'Demande envoyée'));
+  const sure = { report: 'Signaler ce message à KISORA ?', block: 'Ne plus recevoir de messages de cette personne ?', delete: 'Supprimer ce message ?' };
+  const said = { report: 'Message signalé', block: 'Personne bloquée', delete: 'Message supprimé' };
+  on('[data-act]', 'click', (_, el) => { const a = el.dataset.act; if (confirm(sure[a])) run('anon_act', { msg: Number(el.dataset.id), action: a }, said[a]); });
+}
+
+async function anonOwner() {
+  const asked = turn;
+  const { data, error } = await sb.rpc('owner_anon');
+  if (asked !== turn) return;
+  if (error || !data) { toast('Exécutez anonymes.sql dans Supabase', 'help'); return views.home(); }
+  const req = (r) => `<div class="box req"><b>${esc(r.name)}</b><small>${r.city ? `${esc(r.city)} · ` : ''}${r.count} nom(s) demandé(s) · ${anonWhen(r.at)}</small>
+    <button class="btn sm main" data-grant="${r.user_id}" data-ok="1" data-name="${esc(r.name)}">Paiement reçu : débloquer</button> <button class="btn sm" data-grant="${r.user_id}" data-ok="0" data-name="${esc(r.name)}">Refuser</button></div>`;
+  const card = (m) => `<div class="box anon-msg ${m.reported ? 'fresh-msg' : ''}"><small><b>${esc(m.from_name || 'Compte supprimé')}</b> → ${esc(m.to_name)} · ${anonWhen(m.at)}</small><p class="pre">${esc(m.body)}</p>
+    <small>${[m.reported && 'Signalé', m.hidden && 'Masqué par le destinataire', m.revealed && 'Nom débloqué'].filter(Boolean).join(' · ')}</small>
+    <div class="anon-acts"><button data-gone="${m.id}">${ic('trash')} Effacer définitivement</button></div></div>`;
+  shell('anon', `<div class="acc section"><h2>Messages anonymes</h2>
+    ${fold('anon-reqs', 'eye', 'Demandes de noms', `${data.requests.length} en attente`, data.requests.map(req).join('') || '<p class="mut">Aucune demande.</p>', data.requests.length > 0)}
+    ${fold('anon-pay', 'pencil', 'Message de paiement', 'Affiché après une demande', `<form id="a-pay"><div class="box"><label class="field">Montant et numéro de paiement<textarea name="msg" rows="4" maxlength="500" required>${esc(data.pay_message)}</textarea></label></div><button class="btn main">Enregistrer</button></form>`)}
+    <h3>Derniers messages (${data.messages.length})</h3>${data.messages.map(card).join('') || '<p class="mut">Aucun message.</p>'}</div>`, '<span></span>');
+  on('#a-pay', 'submit', async (e, f) => {
+    e.preventDefault();
+    const { error: err } = await sb.rpc('owner_anon_message', { txt: f.msg.value });
+    if (err) return toast(err.message, 'help');
+    toast('Message enregistré'); anonOwner();
+  });
+  on('[data-grant]', 'click', async (_, el) => {
+    const ok = el.dataset.ok === '1';
+    if (!confirm(ok ? `Confirmez-vous avoir reçu le paiement de ${el.dataset.name} ?` : `Refuser la demande de ${el.dataset.name} ?`)) return;
+    const { error: err } = await sb.rpc('owner_anon_grant', { target: el.dataset.grant, accept: ok });
+    if (err) return toast(err.message, 'help');
+    toast(ok ? 'Noms débloqués' : 'Demande refusée'); anonOwner();
+  });
+  on('[data-gone]', 'click', async (_, el) => {
+    if (!confirm('Effacer ce message pour tout le monde ?')) return;
+    const { error: err } = await sb.rpc('owner_anon_delete', { msg: Number(el.dataset.gone) });
+    if (err) return toast(err.message, 'help');
+    anonOwner();
+  });
+}
+
 const views = {
+  anon: () => (me.is_owner ? anonOwner() : anonMember()),
   async home() {
     const asked = turn;
     if (me.is_owner) return ownerHome();
@@ -650,9 +788,11 @@ const views = {
       soft('my_broadcasts'),
       feature('posts') ? soft('feed') : [],
     ]);
+    const unseen = anonOn() ? (await sb.rpc('anon_unread')).data || 0 : 0;
     const wall = await postCards(posts);
     const freshUrls = await Promise.all(fresh.map((p) => photoUrl(p.photo)));
-    const extras = `${feature('vip') && me.invite && !isVip() ? `<button class="box notice gold" data-go="vip">${ic('crown')}<span><b>Vous êtes invité au VIP Club</b><small>Touchez pour activer votre accès</small></span></button>` : ''}
+    const extras = `${anonOn() ? `<button class="box notice" data-go="anon">${ic('mail')}<span><b>Messages anonymes${unseen ? ` · ${unseen} nouveau(x)` : ''}</b><small>Partagez votre lien et découvrez ce qu'on pense de vous</small></span></button>` : ''}
+      ${feature('vip') && me.invite && !isVip() ? `<button class="box notice gold" data-go="vip">${ic('crown')}<span><b>Vous êtes invité au VIP Club</b><small>Touchez pour activer votre accès</small></span></button>` : ''}
       ${casts.map((c) => `<div class="box notice">${ic('megaphone')}<span><b>${esc(c.title)}</b><small class="pre">${esc(c.body)}</small></span></div>`).join('')}
       ${pushOk() && installed() && Notification.permission === 'default' ? `<button class="box notice" id="pushask">${ic('zap')}<span><b>Activer les notifications</b><small>Soyez prévenu d'un message ou d'un coup de cœur</small></span></button>` : ''}
       ${me.country === null ? `<form id="where" class="box notice col"><b>Complétez votre profil</b><label>Pays${countrySelect('Bénin')}</label><label>Ville<input name="city" required maxlength="60" value="${esc(me.city)}"></label><button class="btn main">Enregistrer</button></form>` : ''}
@@ -907,7 +1047,7 @@ const views = {
         const pushHtml = !pushOk() ? '<p class="mut">Sur iPhone, installez d\'abord l\'application (iOS 16.4 ou plus).</p>' : `<button type="button" class="btn ${pushOn() ? '' : 'main'}" id="push">${pushOn() ? 'Désactiver les notifications' : 'Activer les notifications'}</button>`;
         if (me.is_owner) return fold('owner', 'shield', 'Compte de gestion', 'À quoi sert ce compte', '<p class="mut">Ce compte administre KISORA. Il n\'apparaît pas parmi les membres, et vos messages sont signés « Assistance KISORA ».</p>') + fold('push', 'zap', 'Notifications', pushNote, pushHtml);
         const certState = me.certified ? 'Profil certifié' : myReq?.status === 'pending' ? 'En attente' : 'Non certifié · payante';
-        return `${hasCert ? fold('cert', 'badge', 'Certification', certState, certBox()) : ''}${fold('push', 'zap', 'Notifications', pushNote, pushHtml)}${fold('privacy', 'eye', 'Confidentialité', 'Statut en ligne', `<label class="box switch"><span>Masquer mon statut en ligne<small>Les membres ne verront pas le point vert</small></span><input type="checkbox" id="hideon" ${me.hide_online ? 'checked' : ''}></label>`)}${fold('info', 'user', 'Mes informations', 'Pseudo, ville, téléphone, à propos', `<form id="info"><div class="box">
+        return `${anonOn() ? `<button type="button" class="box notice" id="my-anon">${ic('mail')}<span><b>Messages anonymes</b><small>Mon lien et les messages reçus</small></span></button>` : ''}${hasCert ? fold('cert', 'badge', 'Certification', certState, certBox()) : ''}${fold('push', 'zap', 'Notifications', pushNote, pushHtml)}${fold('privacy', 'eye', 'Confidentialité', 'Statut en ligne', `<label class="box switch"><span>Masquer mon statut en ligne<small>Les membres ne verront pas le point vert</small></span><input type="checkbox" id="hideon" ${me.hide_online ? 'checked' : ''}></label>`)}${fold('info', 'user', 'Mes informations', 'Pseudo, ville, téléphone, à propos', `<form id="info"><div class="box">
         <label class="field">Pseudo<input name="name" value="${esc(me.name)}" required minlength="2" maxlength="40"></label>
         <label class="field">Pays${countrySelect(me.country, 'Choisir', '')}</label><label class="field">Ville<input name="city" value="${esc(me.city)}" maxlength="60" placeholder="Votre ville"></label>
         <label class="field">Téléphone<input name="phone" type="tel" inputmode="tel" maxlength="22" value="${esc(me.phone || '')}" placeholder="Pour vous connecter avec"></label>
@@ -959,6 +1099,7 @@ const views = {
       <div><b>${esc(me.name)}${me.certified ? certBadge : ''}${isVip() ? vipBadge : ''}</b><small>${me.is_owner ? 'Compte de gestion' : `${me.city ? `${ic('pin')} ${esc(me.city)}` : 'Ville non renseignée'}${me.is_admin ? ' · Administrateur' : ''}`}</small></div><button id="out" aria-label="Se déconnecter" title="Se déconnecter">${ic('logout')}</button></div>
       <div class="seg ${me.is_owner ? 'gone' : ''}">${tabs.map(([k, l]) => `<button class="${accTab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${panels[accTab]()}</div>`, '<span></span>');
 
+    on('#my-anon', 'click', () => views.anon());
     on('#ask', 'click', async (_, el) => {
       const file = $('#selfie').files[0];
       if (!me.photo) return toast("Ajoutez d'abord une photo de profil", 'help');
@@ -1137,13 +1278,14 @@ const SWITCHES = [
   ['Messages', [['voice', 'mic', 'Notes vocales', 'Bouton grisé quand c’est désactivé'], ['photos', 'image', 'Photos dans les messages', 'Envoi de photos entre membres'],
     ['typing', 'message', '« Écrit… »', 'Les trois points pendant la saisie'], ['receipts', 'check', 'Reçu et lu', 'Coches de réception et heure de lecture']]],
   ['Communauté', [['posts', 'pencil', 'Publications', '« Exprimez-vous » et le mur'], ['newcomers', 'userPlus', 'Nouveaux sur KISORA', 'Les nouveaux inscrits sur l’accueil'],
-    ['presence', 'eye', 'Statut en ligne', 'Le point vert'], ['search', 'search', 'Recherche par pseudo', 'Trouver un membre']]],
+    ['presence', 'eye', 'Statut en ligne', 'Le point vert'], ['search', 'search', 'Recherche par pseudo', 'Trouver un membre'],
+    ['anonymous', 'mail', 'Messages anonymes', 'Lien personnel à partager']]],
   ['Accueil', [['ads', 'sparkles', 'Publicités « À la une »', 'Bandeau qui défile'], ['news', 'megaphone', 'Actualités KISORA', 'Vos informations']]],
   ['Accès', [['signup', 'user', 'Nouvelles inscriptions', 'Création de compte'], ['vip', 'crown', 'VIP Club', 'Rubrique, badges et invitations'], ['certif', 'badge', 'Demandes de certification', 'Les badges déjà donnés restent']]],
 ];
 async function ownerHome() {
   const asked = turn;
-  const [members, tickets, certs, reports, flags, posts] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list'), soft('feed')]);
+  const [members, tickets, certs, reports, flags, posts, anonData] = await Promise.all([rpc('admin_members'), rpc('help_list'), rpc('admin_certifs'), rpc('admin_reports'), soft('flags_list'), soft('feed'), sb.rpc('owner_anon').then((r) => r.data)]);
   const wall = await postCards(posts);
   const state = new Map(flags.map((f) => [f.key, f.active]));
   const switches = SWITCHES.map(([title, list]) => `<h6>${title}</h6>${list.map(([k, i, label, hint]) => `<label class="box switch">${ic(i)}<span><b>${label}</b><small>${hint}</small></span><input type="checkbox" data-flag="${k}" role="switch" ${state.get(k) ? 'checked' : ''} ${state.has(k) ? '' : 'disabled'}></label>`).join('')}`).join('');
@@ -1153,10 +1295,10 @@ async function ownerHome() {
   const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
   if (asked !== turn) return;
   shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
-    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`))}
+    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`) + tile('anon', 'mail', 'Messages anonymes', anonData ? `${anonData.requests.length} demande(s) de noms` : 'à activer'))}
     ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
     ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}
-    ${fold('switches', 'zap', 'Options du site', total(), `${missing ? '<p class="note warn">Exécutez interrupteurs.sql dans Supabase pour activer tous les boutons.</p>' : ''}${switches}`)}
+    ${fold('switches', 'zap', 'Options du site', total(), `${missing ? '<p class="note warn">Exécutez interrupteurs.sql puis anonymes.sql dans Supabase pour activer tous les boutons.</p>' : ''}${switches}`)}
     <section id="posts"><h3>Publications</h3>${wall || '<p class="mut">Aucune publication pour le moment.</p>'}${posts.length === 15 ? '<button class="btn full" id="moreposts">Voir plus</button>' : ''}</section></div>`, '<span></span>');
   on('[data-go]', 'click', (_, el) => go(el.dataset.go));
   bindMore(posts);
@@ -2118,7 +2260,10 @@ async function start() {
   const { data: { session } } = await sb.auth.getSession();
   const q = new URLSearchParams(location.search);
   if (recovering) return newPassword();
-  if (!session) return q.get('inscription') ? signup() : landing();
+  const linked = q.get('m');
+  if (/^[a-z0-9]{6,32}$/.test(linked || '')) { anonKeep(linked); history.replaceState(history.state, '', '/'); }
+  else anonCode = anonCode || anonPending();
+  if (!session) return anonCode ? anonInvite() : q.get('inscription') ? signup() : landing();
   await reload();
   if (!me || me.banned) { await sb.auth.signOut(); toast('Compte suspendu'); return landing(); }
   startPing();
@@ -2134,6 +2279,7 @@ async function start() {
   }
   shell('home', me.is_owner ? '<div class="acc board"><h2>Tableau de bord</h2><div class="skel"></div><div class="skel tall"></div></div>'
     : `<div class="home"><header class="hello compose"><span class="av"></span><span class="say">Exprimez-vous…</span></header><div class="skel"></div><div class="skel tall"></div></div>`, me.is_owner ? '<span></span>' : undefined);
+  if (anonCode && !me.is_owner) return anonWrite();
   if (fromNotice) views.chats(); else views.home();
 }
 let lastY = 0;
