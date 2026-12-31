@@ -306,7 +306,7 @@ h2,h2.center{max-width:none}
 .home .une{grid-column:1/-1;grid-row:1}.home .car{grid-column:1/-1;grid-row:2;min-width:0}
 .home>.btn.full{grid-column:1;grid-row:6;align-self:start}
 .home>h3{grid-column:2;grid-row:6}.home>.box{grid-column:2;grid-row:7;align-self:start;margin-top:10px}
-.home .ad{flex-basis:34vw;min-height:260px;padding:24px}.home .ad:only-child{flex-basis:100%}
+.home .ad{flex-basis:34vw;min-height:max(320px,calc(100vh - 440px));padding:24px}.home .ad:only-child{flex-basis:100%}
 .ad b{font-size:1.5rem}.ad p{font-size:1rem}
 
 /* Découvrir */
@@ -766,9 +766,6 @@ button.newsline i{display:flex;opacity:.55}
 @media(max-width:999px){
   .home .une h3{margin:0 0 6px;font-size:.95rem}
   .home .une button{width:30px;height:30px}
-  .home .ad{flex-basis:82%;min-height:150px}
-  .home .ad:only-child{flex-basis:100%}
-  .home .car{margin-bottom:-6px}
   .home .hello{margin-top:10px}
   .home .stats{margin-top:10px}
   .home .stats button{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:6px;padding:8px 4px}
