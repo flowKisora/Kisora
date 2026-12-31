@@ -13,7 +13,7 @@ export async function onRequestPost({ request, env }) {
     { kty: 'EC', crv: 'P-256', d: env.VAPID_PRIVATE, x: b64(pub.slice(1, 33)), y: b64(pub.slice(33, 65)) },
     { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const results = await Promise.all(endpoints.filter((e) => HOSTS.test(e)).slice(0, 45).map(async (endpoint) => {
-    const data = `${str({ typ: 'JWT', alg: 'ES256' })}.${str({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 3600, sub: 'https://kisora.pages.dev' })}`;
+    const data = `${str({ typ: 'JWT', alg: 'ES256' })}.${str({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 3600, sub: 'https://www.kisora.online' })}`;
     const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(data));
     try {
       const r = await fetch(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'high', Authorization: `vapid t=${data}.${b64(sig)}, k=${env.VAPID_PUBLIC}` } });

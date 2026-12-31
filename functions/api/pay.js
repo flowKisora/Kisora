@@ -19,7 +19,7 @@ export async function onRequestPost({ request, env }) {
       method: 'POST',
       body: JSON.stringify({
         description: `KISORA - ${p.label}`, amount: p.price, currency: { iso: 'XOF' },
-        callback_url: `${new URL(request.url).origin}/?paiement=1`,
+        callback_url: 'https://www.kisora.online/?paiement=1',
         customer: { email: user.email },
       }),
     }));

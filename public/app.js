@@ -44,6 +44,8 @@ app.addEventListener('click', (e) => {
   }
 });
 const fcfa = (n) => n.toLocaleString('fr-FR') + ' FCFA';
+// Adresse officielle : tout lien créé par le site l'utilise, même si on le visite par une autre adresse
+const SITE = 'https://www.kisora.online';
 let me = null, timer = null, free = false, accTab = 'me', turn = 0, hearts = 'mine';
 let typingChannel = null, channelGone = Promise.resolve();
 
@@ -324,7 +326,7 @@ function login() {
     button.disabled = true;
     button.textContent = 'Envoi en cours…';
     try {
-      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' });
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: SITE + '/' });
       if (error) throw error;
       toast('Si cette adresse correspond à un compte, un e-mail de réinitialisation a été envoyé.');
     } catch (error) {
@@ -375,7 +377,7 @@ function signup() {
     const phone = fullPhone(data.phone, data.country);
     delete data.phone;
     if (phone) { if (phoneError(phone)) return toast(phoneError(phone), 'help'); data.phone = phone; }
-    const res = await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: anonCode ? anonLink(anonCode) : location.origin } });
+    const res = await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: anonCode ? anonLink(anonCode) : SITE } });
     if (res.error) return toast('Inscription refusée. Vérifiez vos informations.', 'help');
     if (res.data.session) {
       await start();
@@ -654,7 +656,7 @@ function anonKeep(code) {
 }
 // Les membres ne voient la rubrique qu'une fois anonymes.sql exécuté
 const anonOn = () => FLAGS.anonymous === true;
-const anonLink = (code) => `${location.origin}/?m=${code}`;
+const anonLink = (code) => `${SITE}/?m=${code}`;
 const anonWhen = (d) => new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const anonTruth = (name) => `<p class="anon-truth">${ic('eye')} <span><b>${esc(name)}</b> ne verra pas votre nom. L'équipe KISORA, elle, sait qui écrit, et ${esc(name)} peut demander à connaître votre nom contre paiement.</span></p>`;
 const anonGone = () => { anonKeep(''); toast('Ce lien n\'est plus actif', 'help'); };
@@ -896,7 +898,7 @@ const views = {
         if (!(await rpc('discover')).length) { el.disabled = false; return toast('Aucun profil passé à revoir'); }
         views.discover();
       });
-      on('#more', 'click', () => { navigator.clipboard.writeText(location.origin); toast('Lien copié'); });
+      on('#more', 'click', () => { navigator.clipboard.writeText(SITE); toast('Lien copié'); });
       on('[data-s]', 'click', (_, el) => { const x = list.find((y) => y.id === el.dataset.s); list = [x, ...list.filter((y) => y !== x)]; next(); });
       const act = async (like) => {
         app.querySelectorAll('.rounds button').forEach((x) => (x.disabled = true));
