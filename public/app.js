@@ -384,7 +384,7 @@ function signup() {
     if (res.error) return toast('Inscription refusée. Vérifiez vos informations.', 'help');
     if (res.data.session) {
       await start();
-      if (phone && !me?.phone) toast('Ce numéro n\'a pas pu être enregistré. Vérifiez-le dans votre profil.', 'help');
+      if (phone && me && !me.phone) toast('Ce numéro n\'a pas pu être enregistré. Vérifiez-le dans votre profil.', 'help');
       return;
     }
     app.innerHTML = '<h2 class="center">Vérifiez votre boîte e-mail pour confirmer votre compte.</h2>';
@@ -446,12 +446,12 @@ const TABS = [['home', 'Accueil', 'house'], ['discover', 'Découvrir', 'flame'],
 const OWNER_TABS = [TABS[0], ['members', 'Membres', 'user'], TABS[3], ['help', 'Assistance', 'help'], ['account', 'Profil', 'pencil']];
 // Menu latéral du compte de gestion (PC)
 const SIDE = [['Pilotage', [['home', 'Tableau de bord', 'house'], ['members', 'Membres', 'user']]],
-  ['À traiter', [['help', 'Assistance', 'help'], ['certif', 'Certifications', 'badge'], ['anon', 'Messages anonymes', 'mail'], ['reports', 'Signalements', 'flag'], ['chats', 'Messages', 'message']]],
+  ['À traiter', [['help', 'Assistance', 'help'], ['certif', 'Certifications', 'badge'], ['anon', 'Messages anonymes', 'mail'], ['contract', 'Contrat des membres', 'pencil'], ['reports', 'Signalements', 'flag'], ['chats', 'Messages', 'message']]],
   ['Communication', [['cast', 'Diffusion', 'megaphone'], ['ads', 'Annonces', 'sparkles'], ['vipadm', 'VIP Club', 'crown']]],
   ['Réglages', [['admin', 'Apparence du site', 'pencil'], ['team', 'Équipe', 'shield'], ['me', 'Mon profil', 'logout']]]];
 const TITLES = Object.fromEntries(SIDE.flatMap(([, l]) => l.map(([id, label]) => [id, label])));
 function go(section) {
-  if (['home', 'members', 'help', 'chats', 'anon'].includes(section)) return views[section]();
+  if (['home', 'members', 'help', 'chats', 'anon', 'contract'].includes(section)) return views[section]();
   accTab = section; return views.account();
 }
 /* Transitions entre rubriques : un effet visuel seulement, le chargement ne change pas */
@@ -471,7 +471,7 @@ app.addEventListener('click', (e) => {
   });
 }, true);
 // La nouvelle page arrive en glissant : de la droite si on avance dans le menu, de la gauche si on revient
-const ORDER = ['landing', 'anonask', 'login', 'signup', 'guest', 'home', 'anonwrite', 'anon', 'members', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
+const ORDER = ['contract-gate', 'contract-no', 'contract', 'landing', 'anonask', 'login', 'signup', 'guest', 'home', 'anonwrite', 'anon', 'members', 'discover', 'likes', 'chats', 'chat', 'vip', 'offers', 'help',
   'account-me', 'account-admin', 'account-ads', 'account-vipadm', 'account-certif', 'account-reports', 'account-cast', 'account-team'];
 function enter(key) {
   if (key === shown) return; // pas d'effet quand la même page se rafraîchit
@@ -785,7 +785,57 @@ async function anonOwner() {
   });
 }
 
+/* ---------- Contrat des membres ----------
+   À accepter avant d'accéder à son compte (voir supabase/contrat.sql). */
+async function contractGate(c) {
+  me = null; // aucune navigation tant que le contrat n'est pas accepté
+  app.innerHTML = `<div class="top">${logo()}</div><div class="contract"><h2>Contrat du membre</h2><p class="mut">Lisez-le avant d'accéder à votre compte.</p>
+    <div class="box"><p class="pre">${esc(c.body)}</p></div>
+    <button class="btn main full" id="c-yes">J'accepte</button><button class="btn full" id="c-no">Je refuse</button></div>`;
+  enter('contract-gate');
+  const answer = async (accept) => {
+    const { error } = await sb.rpc('contract_answer', { v: c.version, accept });
+    if (error) { toast(error.message, 'help'); start(); return false; }
+    return true;
+  };
+  on('#c-yes', 'click', async (_, el) => { el.disabled = true; if (await answer(true)) start(); });
+  on('#c-no', 'click', async () => {
+    if (!confirm('Sans acceptation, vous ne pouvez pas accéder à votre compte. Refuser ?')) return;
+    if (!(await answer(false))) return;
+    await sb.auth.signOut();
+    app.innerHTML = `<div class="top">${logo()}</div><div class="contract center"><h2>Contrat refusé</h2><p class="mut">Vous êtes déconnecté. Vous pouvez vous reconnecter à tout moment pour le relire et l'accepter.</p><button class="btn main full" id="c-back">Relire le contrat</button></div>`;
+    enter('contract-no');
+    on('#c-back', 'click', login);
+  });
+}
+
+async function contractMember() {
+  const asked = turn;
+  const { data } = await sb.rpc('contract_status');
+  if (asked !== turn) return;
+  if (!data) { toast('Contrat indisponible pour le moment', 'help'); return views.account(); }
+  shell('contract', `<div class="acc"><h2>Mon contrat</h2>${data.accepted_at ? `<p class="mut">Accepté le ${new Date(data.accepted_at).toLocaleDateString('fr-FR')}</p>` : ''}<div class="box"><p class="pre contract-text">${esc(data.body)}</p></div></div>`);
+}
+
+async function contractOwner() {
+  const asked = turn;
+  const { data, error } = await sb.rpc('owner_contract');
+  if (asked !== turn) return;
+  if (error || !data) { toast('Exécutez contrat.sql dans Supabase', 'help'); return views.home(); }
+  shell('contract', `<div class="acc section"><h2>Contrat des membres</h2><p class="mut">Version ${data.version} · ${data.accepted} membre(s) l'ont acceptée · ${data.refused.length} refus</p>
+    <form id="c-save"><div class="box"><label class="field">Texte du contrat<textarea name="body" rows="22" required minlength="50" maxlength="20000">${esc(data.body)}</textarea></label></div><button class="btn main">Publier les modifications</button></form>
+    ${data.refused.length ? `<h3>Refus</h3><div class="box">${data.refused.map((r) => `<div class="code"><span><b>${esc(r.name)}</b><small>${new Date(r.at).toLocaleDateString('fr-FR')}</small></span></div>`).join('')}</div>` : ''}</div>`, '<span></span>');
+  on('#c-save', 'submit', async (e, f) => {
+    e.preventDefault();
+    if (!confirm('Tous les membres devront accepter la nouvelle version. Publier ?')) return;
+    const { error: err } = await sb.rpc('owner_contract_save', { txt: f.body.value });
+    if (err) return toast(err.message, 'help');
+    toast('Contrat publié'); contractOwner();
+  });
+}
+
 const views = {
+  contract: () => (me.is_owner ? contractOwner() : contractMember()),
   anon: () => (me.is_owner ? anonOwner() : anonMember()),
   async home() {
     const asked = turn;
@@ -1067,7 +1117,7 @@ const views = {
         <label class="field">À propos<textarea name="bio" rows="3" maxlength="500" placeholder="Quelques mots sur vous">${esc(me.bio)}</textarea></label>
         <label class="field">Je cherche<select name="seeking">${[['tous', 'Tout le monde'], ['femme', 'Des femmes'], ['homme', 'Des hommes']].map(([v, l]) => `<option value="${v}" ${me.seeking === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label class="box switch"><span>Sans prise de tête<small>Visible de ceux qui l'ont aussi activé</small></span><input type="checkbox" name="casual" ${me.casual ? 'checked' : ''}></label>
-        <button class="btn main">Enregistrer</button></form>`)}<button type="button" class="box notice" id="my-help">${ic('help')}<span><b>Assistance</b><small>Une question, une réclamation</small></span></button>`;
+        <button class="btn main">Enregistrer</button></form>`)}<button type="button" class="box notice" id="my-help">${ic('help')}<span><b>Assistance</b><small>Une question, une réclamation</small></span></button><button type="button" class="box notice" id="my-contract">${ic('shield')}<span><b>Mon contrat</b><small>Relire les règles acceptées</small></span></button>`;
       },
       vipadm: () => `<div class="cols"><section>${fold('vip-invite', 'userPlus', 'Inviter un membre', 'Chercher par pseudo', `<form id="vfind"><div class="box"><label class="field">Pseudo du membre<input name="q" required minlength="2" maxlength="40" placeholder="Tapez un pseudo"></label></div><button class="btn main">Chercher</button></form><div id="vlist"></div>
         <p class="mut">Le VIP Club est invisible pour les autres membres. Pour le proposer (prix, numéro de paiement), utilisez la Diffusion.</p>`)}</section>
@@ -1114,6 +1164,7 @@ const views = {
 
     on('#my-anon', 'click', () => views.anon());
     on('#my-help', 'click', () => views.help());
+    on('#my-contract', 'click', () => views.contract());
     on('#ask', 'click', async (_, el) => {
       const file = $('#selfie').files[0];
       if (!me.photo) return toast("Ajoutez d'abord une photo de profil", 'help');
@@ -1309,7 +1360,7 @@ async function ownerHome() {
   const group = (title, html) => `<h6>${title}</h6><div class="gtiles">${html}</div>`;
   if (asked !== turn) return;
   shell('home', `<div class="acc board"><h2>Tableau de bord</h2>${kpis(members)}
-    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`) + tile('anon', 'mail', 'Messages anonymes', anonData ? `${anonData.requests.length} demande(s) de noms` : 'à activer'))}
+    ${group('À traiter', tile('help', 'help', 'Assistance', `${tickets.length} en attente`) + tile('certif', 'badge', 'Certifications', `${certs.length} demande(s)`) + tile('reports', 'flag', 'Signalements', `${reports.length} à traiter`) + tile('anon', 'mail', 'Messages anonymes', anonData ? `${anonData.requests.length} demande(s) de noms` : 'à activer') + tile('contract', 'pencil', 'Contrat des membres', 'Lire ou modifier'))}
     ${group('Membres et communication', tile('members', 'user', 'Membres', 'par pays et ville') + tile('cast', 'megaphone', 'Diffusion', 'message à tous ou par ville') + tile('ads', 'sparkles', 'Annonces', 'à la une') + tile('vipadm', 'crown', 'VIP Club', 'inviter'))}
     ${group('Réglages', tile('admin', 'pencil', 'Apparence', 'photos et textes') + tile('team', 'shield', 'Équipe', 'vos adjoints'))}
     ${fold('switches', 'zap', 'Options du site', total(), `${missing ? '<p class="note warn">Exécutez interrupteurs.sql puis anonymes.sql dans Supabase pour activer tous les boutons.</p>' : ''}${switches}`)}
@@ -2280,6 +2331,11 @@ async function start() {
   if (!session) return anonCode ? anonInvite() : q.get('inscription') ? signup() : landing();
   await reload();
   if (!me || me.banned) { await sb.auth.signOut(); toast('Compte suspendu'); return landing(); }
+  if (!me.is_owner) {
+    // si contrat.sql n'est pas encore exécuté, le site reste accessible
+    const { data: contract } = await sb.rpc('contract_status');
+    if (contract && !contract.accepted_at) return contractGate(contract);
+  }
   startPing();
   if (pushOn()) subscribePush().catch(() => {});
   const fromNotice = q.has('messages');
