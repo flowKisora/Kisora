@@ -254,7 +254,10 @@ async function trimLogo(file) {
   return new Promise((ok) => out.toBlob(ok, 'image/png'));
 }
 const savedSite = () => { try { return JSON.parse(localStorage.getItem('kisora-site')); } catch { return null; } };
-function keepSite() { try { localStorage.setItem('kisora-site', JSON.stringify({ content, free })); } catch { /* stockage indisponible */ } }
+function keepSite() {
+  if (content.title) document.title = `KISORA · ${content.title}`;
+  try { localStorage.setItem('kisora-site', JSON.stringify({ content, free })); } catch { /* stockage indisponible */ }
+}
 async function loadContent() {
   const { data } = await sb.from('site_content').select('key,value');
   if (data) { content = Object.fromEntries(data.map((r) => [r.key, r.value])); keepSite(); }

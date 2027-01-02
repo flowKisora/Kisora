@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": ["/app.js", "/style.css", "/config.js", "/icons.js", "/install.js", "/sw.js", "/manifest.webmanifest", "/logo.png", "/icon-192.png", "/icon-512.png", "/img/*"]
+}
